@@ -95,7 +95,7 @@ status: draft
 
 ## Steps
 
-### T1 — Workspace, Shared Types, Auth + Pairing
+### Task 1: Workspace, Shared Types, Auth + Pairing
 
 **Files:**
 - Create: `package.json`, `tsconfig.base.json`, `.gitignore`
@@ -202,7 +202,7 @@ Expected: PASS.
 
 ---
 
-### T2 — OpenCode Adapter
+### Task 2: OpenCode Adapter
 
 **Files:**
 - Create: `apps/daemon/src/opencode.ts`
@@ -267,7 +267,7 @@ Expected: PASS.
 
 ---
 
-### T3 — Session Monitor + Event Hub
+### Task 3: Session Monitor + Event Hub
 
 **Files:**
 - Create: `apps/daemon/src/event-hub.ts`, `apps/daemon/src/session-monitor.ts`
@@ -333,7 +333,7 @@ Expected: PASS.
 
 ---
 
-### T4 — Room Store (SQLite)
+### Task 4: Room Store (SQLite)
 
 **Files:**
 - Create: `apps/daemon/src/room-store.ts`
@@ -394,7 +394,7 @@ Expected: PASS.
 
 ---
 
-### T5 — Room Projector (Event Correlation + Resync)
+### Task 5: Room Projector (Event Correlation + Resync)
 
 **Files:**
 - Create: `apps/daemon/src/room-projector.ts`
@@ -470,7 +470,7 @@ Expected: PASS.
 
 ---
 
-### T6 — Daemon Coordinator (Prompt Idempotency, Permission Reply, SSE Loop)
+### Task 6: Daemon Coordinator (Prompt Idempotency, Permission Reply, SSE Loop)
 
 **Files:**
 - Create: `apps/daemon/src/coordinator.ts`
@@ -531,7 +531,7 @@ Expected: PASS.
 
 ---
 
-### T7 — Full HTTP API + SSE + Static Serving
+### Task 7: Full HTTP API + SSE + Static Serving
 
 **Files:**
 - Modify: `apps/daemon/src/app.ts` (replace Task 1 signature with `createApp(deps)`)
@@ -587,7 +587,7 @@ Expected: PASS.
 
 ---
 
-### T8 — Remote Mode Controller + Daemon Entrypoint
+### Task 8: Remote Mode Controller + Daemon Entrypoint
 
 **Files:**
 - Create: `apps/daemon/src/remote-mode.ts`, `apps/daemon/src/index.ts`
@@ -650,7 +650,7 @@ Expected: PASS.
 
 ---
 
-### T9 — PWA Shell, API Client, Pairing, SSE Fetch Streaming
+### Task 9: PWA Shell, API Client, Pairing, SSE Fetch Streaming
 
 **Files:**
 - Create: `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/vite.config.ts`, `apps/web/index.html`
@@ -723,7 +723,7 @@ Expected: tests PASS; `apps/web/dist/index.html` and `assets/` generated.
 
 ---
 
-### T10 — Room UI — Session Picker, Composer, Timeline, Permissions
+### Task 10: Room UI — Session Picker, Composer, Timeline, Permissions
 
 **Files:**
 - Create: `apps/web/src/components/SessionPicker.tsx`, `Composer.tsx`, `MessageList.tsx`, `PermissionCard.tsx`, `RoomScreen.tsx`
@@ -780,7 +780,7 @@ Expected: PASS and build succeeds.
 
 ---
 
-### T11 — Operator README + Manual Smoke Checklist
+### Task 11: Operator README + Manual Smoke Checklist
 
 **Files:**
 - Create: `README.md` (or append project section if exists)

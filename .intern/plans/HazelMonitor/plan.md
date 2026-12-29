@@ -57,7 +57,7 @@ status: draft
 
 ## Steps
 
-### T1 — Swift Package, Runtime Discovery, Daemon Admin Client
+### Task 1: Swift Package, Runtime Discovery, Daemon Admin Client
 
 **Files:**
 - Create: `apps/monitor/Package.swift`, `apps/monitor/Sources/MonitorCore/DaemonClient.swift`, `apps/monitor/Sources/MonitorCore/HazelPaths.swift`
@@ -179,7 +179,7 @@ Expected: PASS.
 
 ---
 
-### T2 — Daemon Process Manager
+### Task 2: Daemon Process Manager
 
 **Files:**
 - Create: `apps/monitor/Sources/MonitorCore/DaemonProcessManager.swift`
@@ -265,7 +265,7 @@ Expected: PASS.
 
 ---
 
-### T3 — Power Source Monitor + Sleep Controller
+### Task 3: Power Source Monitor + Sleep Controller
 
 **Files:**
 - Create: `apps/monitor/Sources/MonitorCore/PowerSource.swift`, `SleepController.swift`
@@ -343,7 +343,7 @@ Expected: PASS.
 
 ---
 
-### T4 — Menu View Model
+### Task 4: Menu View Model
 
 **Files:**
 - Create: `apps/monitor/Sources/MonitorCore/MenuViewModel.swift`
@@ -423,7 +423,7 @@ Expected: PASS.
 
 ---
 
-### T5 — SwiftUI MenuBarExtra App + Bundle Script + Manual Smoke
+### Task 5: SwiftUI MenuBarExtra App + Bundle Script + Manual Smoke
 
 **Files:**
 - Create: `apps/monitor/Sources/HazelMonitor/HazelMonitorApp.swift`, `Sources/HazelMonitor/MenuContentView.swift`
