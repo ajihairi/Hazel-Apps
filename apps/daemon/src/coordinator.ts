@@ -123,14 +123,14 @@ export class Coordinator {
     attachments?: Attachment[];
   }): Promise<RoomMessage> {
     const existing = this.store.getUserByClientMessageId(input.clientMessageId);
-    if (existing) return existing;
+    if (existing && existing.status !== "failed") return existing;
 
     const session = this.monitor.getSessions().find((item) => item.id === input.sessionId);
     if (!session) throw new SessionNotFoundError(input.sessionId);
 
-    const attachments = input.attachments ?? [];
+    const attachments = existing ? (existing.attachments ?? []) : (input.attachments ?? []);
     if (attachments.length > MAX_MESSAGE_ATTACHMENTS) throw new AttachmentLimitError();
-    const text = typeof input.text === "string" ? input.text : "";
+    const text = existing ? (existing.text ?? "") : typeof input.text === "string" ? input.text : "";
     if (!text.trim() && attachments.length === 0) throw new EmptyMessageError();
 
     const files: OpenCodePromptFile[] = [];
@@ -144,22 +144,30 @@ export class Coordinator {
     }
 
     const startedAt = this.clock();
-    const message = this.store.createUserMessage({
-      clientMessageId: input.clientMessageId,
-      sessionId: input.sessionId,
-      sessionTitle: session.title,
-      text,
-      openCodeMessageId: null,
-      createdAt: startedAt,
-      attachments: storedAttachments,
-    });
+    let message: RoomMessage;
+    if (existing) {
+      message =
+        this.store.updateMessage(existing.id, { status: "queued", openCodeMessageId: null }) ??
+        existing;
+    } else {
+      message = this.store.createUserMessage({
+        clientMessageId: input.clientMessageId,
+        sessionId: input.sessionId,
+        sessionTitle: session.title,
+        text,
+        openCodeMessageId: null,
+        createdAt: startedAt,
+        attachments: storedAttachments,
+      });
+    }
     this.hub.publish({ type: "room.message.upserted", message });
 
+    const promptId = `msg_${input.clientMessageId.replace(/[^A-Za-z0-9]/g, "")}`;
     try {
       const result = await this.adapter.prompt({
         sessionID: input.sessionId,
         text,
-        id: input.clientMessageId,
+        id: promptId,
         ...(files.length > 0 ? { files } : {}),
       });
       const updated =

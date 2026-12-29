@@ -227,7 +227,7 @@ test("room messages reject bad input and are idempotent by clientMessageId", asy
   expect(firstBody.message.text).toBe("hello");
   expect(promptCalls).toBe(1);
   expect(prompts[0]?.sessionID).toBe("s1");
-  expect(prompts[0]?.id).toBe("c1");
+  expect(prompts[0]?.id).toBe("msg_c1");
 
   const second = await app.request("/api/room/messages", {
     method: "POST",

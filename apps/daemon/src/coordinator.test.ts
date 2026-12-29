@@ -110,7 +110,7 @@ test("validates and maps attachments to OpenCode prompt files", async () => {
     {
       sessionID: "s1",
       text: "",
-      id: "c1",
+      id: "msg_c1",
       files: [{ uri: pathToFileURL(path).href, name: "note.txt" }],
     },
   ]);
@@ -153,6 +153,33 @@ test("prompt failure marks user message failed and rethrows", async () => {
     (e): e is { type: "room.message.upserted"; message: RoomMessage } => e.type === "room.message.upserted",
   );
   expect(upserts.at(-1)?.message.status).toBe("failed");
+});
+
+test("retry with same clientMessageId after failure reprompts with msg_ id", async () => {
+  let calls = 0;
+  const ids: Array<string | undefined> = [];
+  const adapter = baseAdapter({
+    prompt: async (input) => {
+      calls++;
+      ids.push(input.id);
+      if (calls === 1) throw new Error("temporary failure");
+      return { id: "om1", sessionID: input.sessionID, time: { created: 1 } };
+    },
+  });
+  const { coordinator, store } = await setup(adapter);
+  await expect(
+    coordinator.sendMessage({ sessionId: "s1", text: "hi", clientMessageId: "abc-def" }),
+  ).rejects.toThrow("temporary failure");
+  const retried = await coordinator.sendMessage({
+    sessionId: "s1",
+    text: "hi",
+    clientMessageId: "abc-def",
+  });
+  expect(calls).toBe(2);
+  expect(ids).toEqual(["msg_abcdef", "msg_abcdef"]);
+  expect(retried.status).toBe("running");
+  expect(retried.id).toBe(store.getUserByClientMessageId("abc-def")?.id ?? "");
+  expect(store.listMessages()).toHaveLength(1);
 });
 
 test("event loop routes events to monitor and projector, reconnects and resyncs active turns", async () => {
