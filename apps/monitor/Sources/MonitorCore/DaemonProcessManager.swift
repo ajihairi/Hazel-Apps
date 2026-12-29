@@ -1,7 +1,16 @@
+import Darwin
 import Foundation
 
-public enum DaemonProcessError: Error, Equatable, Sendable {
+public enum DaemonProcessError: Error, Equatable, Sendable, LocalizedError {
     case runtimeTimeout
+    case exitedEarly
+
+    public var errorDescription: String? {
+        switch self {
+        case .runtimeTimeout: return "Timed out waiting for the Hazel daemon to start"
+        case .exitedEarly: return "The Hazel daemon exited before it could start"
+        }
+    }
 }
 
 public protocol ChildProcess: Sendable {
@@ -26,9 +35,31 @@ public struct ProcessLauncher: DaemonLaunching {
         for (key, value) in environment {
             env[key] = value
         }
+        env["PATH"] = Self.augmentedPath(env["PATH"])
         process.environment = env
         try process.run()
         return ProcessChild(process: process)
+    }
+
+    /// Prepends Bun and Homebrew lookup paths so `bun` resolves even under the
+    /// minimal launchd PATH inherited when the .app is opened via `open`/Finder.
+    static func augmentedPath(_ current: String?) -> String {
+        var seen = Set<String>()
+        var parts: [String] = []
+        func append(_ part: String) {
+            let trimmed = part.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !seen.contains(trimmed) else { return }
+            seen.insert(trimmed)
+            parts.append(trimmed)
+        }
+        let home = NSHomeDirectory()
+        append("\(home)/.bun/bin")
+        append("/opt/homebrew/bin")
+        append("/usr/local/bin")
+        for part in current?.split(separator: ":") ?? [] {
+            append(String(part))
+        }
+        return parts.joined(separator: ":")
     }
 }
 
@@ -83,6 +114,8 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
     private let runtimePollInterval: TimeInterval
     private let runtimeTimeout: TimeInterval
     private let restartDelay: TimeInterval
+    private let isDaemonProcessRunning: @Sendable (Int) -> Bool
+    private let signalExternalProcess: @Sendable (Int) -> Void
 
     private let stateLock = NSLock()
     private var child: (any ChildProcess)?
@@ -94,7 +127,9 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
         launcher: any DaemonLaunching = ProcessLauncher(),
         runtimePollInterval: TimeInterval = 0.05,
         runtimeTimeout: TimeInterval = 10.0,
-        restartDelay: TimeInterval = 1.0
+        restartDelay: TimeInterval = 1.0,
+        isDaemonProcessRunning: @escaping @Sendable (Int) -> Bool = { processIsHazelDaemon(pid: $0) },
+        signalExternalProcess: @escaping @Sendable (Int) -> Void = { pid in _ = kill(pid_t(pid), SIGTERM) }
     ) {
         self.paths = paths
         self.entryPath = entryPath
@@ -102,6 +137,8 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
         self.runtimePollInterval = runtimePollInterval
         self.runtimeTimeout = runtimeTimeout
         self.restartDelay = restartDelay
+        self.isDaemonProcessRunning = isDaemonProcessRunning
+        self.signalExternalProcess = signalExternalProcess
     }
 
     deinit {
@@ -138,7 +175,9 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
         if let child = stateLock.withLock({ child }), child.isRunning {
             return true
         }
-        if let runtime = try? paths.readRuntime(), processIsAlive(pid: runtime.pid) {
+        // Only trust an external runtime.json PID when its process is verified as
+        // the Hazel daemon (not a recycled PID from an unrelated process).
+        if let runtime = try? paths.readRuntime(), isDaemonProcessRunning(runtime.pid) {
             return true
         }
         return false
@@ -151,8 +190,7 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
             return runtime
         }
         if let existing {
-            existing.terminate()
-            existing.waitUntilExit()
+            terminateChild(existing)
             stateLock.withLock { child = nil }
         }
 
@@ -171,14 +209,40 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
             if let runtime = try? paths.readRuntime(), runtime.pid == Int(launched.pid) {
                 return runtime
             }
+            if !launched.isRunning {
+                terminateChild(launched)
+                stateLock.withLock { child = nil }
+                throw DaemonProcessError.exitedEarly
+            }
             if Date() >= deadline {
-                launched.terminate()
-                launched.waitUntilExit()
+                terminateChild(launched)
                 stateLock.withLock { child = nil }
                 throw DaemonProcessError.runtimeTimeout
             }
-            try await Task.sleep(nanoseconds: Self.nanoseconds(runtimePollInterval))
+            do {
+                try await Task.sleep(nanoseconds: Self.nanoseconds(runtimePollInterval))
+            } catch {
+                terminateChild(launched)
+                stateLock.withLock { child = nil }
+                throw error
+            }
         }
+    }
+
+    /// Terminates a child with a bounded grace period, escalating to SIGKILL, so
+    /// an uncooperative process cannot wedge Quit/restart in an unbounded wait.
+    private func terminateChild(_ process: any ChildProcess) {
+        let pid = process.pid
+        process.terminate()
+        let deadline = Date().addingTimeInterval(2.0)
+        while process.isRunning {
+            if Date() >= deadline {
+                _ = kill(pid, SIGKILL)
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        process.waitUntilExit()
     }
 
     private func stopChildAndWait() {
@@ -187,9 +251,29 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
             child = nil
             return current
         }
-        guard let current else { return }
-        current.terminate()
-        current.waitUntilExit()
+        if let current {
+            terminateChild(current)
+            try? FileManager.default.removeItem(at: paths.runtimeFile)
+            return
+        }
+        // Attached daemon: no child process, but runtime.json may reference a
+        // verified running Hazel daemon. Stop it before relaunching so a second
+        // daemon cannot collide on HAZEL_PORT, and so Quit stops an adopted daemon.
+        guard let runtime = try? paths.readRuntime(), isDaemonProcessRunning(runtime.pid) else { return }
+        signalExternalProcess(runtime.pid)
+        waitForExternalExit(pid: runtime.pid)
+        try? FileManager.default.removeItem(at: paths.runtimeFile)
+    }
+
+    private func waitForExternalExit(pid: Int) {
+        let deadline = Date().addingTimeInterval(2.0)
+        while processIsAlive(pid: pid) {
+            if Date() >= deadline {
+                _ = kill(pid_t(pid), SIGKILL)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
     }
 
     private static func nanoseconds(_ interval: TimeInterval) -> UInt64 {

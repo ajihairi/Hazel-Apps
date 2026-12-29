@@ -18,10 +18,16 @@ open apps/monitor/dist/Hazel-Monitor.app
 
 The app launches as an accessory (`LSUIElement`), so it appears only in the menu bar with no Dock icon.
 
-The daemon entrypoint defaults to `~/works/inari.id/Hazel-Apps/apps/daemon/src/index.ts`. Override it with:
+The daemon entrypoint defaults to the repo's `apps/daemon/src/index.ts` and falls back to `~/works/inari.id/Hazel-Apps/apps/daemon/src/index.ts`. Override it by passing an environment variable to the launched app:
 
 ```sh
-HAZEL_DAEMON_ENTRY=/path/to/apps/daemon/src/index.ts open apps/monitor/dist/Hazel-Monitor.app
+open --env HAZEL_DAEMON_ENTRY=/path/to/apps/daemon/src/index.ts apps/monitor/dist/Hazel-Monitor.app
+```
+
+Remote Mode relies on Tailscale Serve. When the daemon is already running elsewhere, point the app at its remote URL:
+
+```sh
+open --env HAZEL_REMOTE_URL=https://<host>.<tailnet>.ts.net apps/monitor/dist/Hazel-Monitor.app
 ```
 
 ## Tests

@@ -131,4 +131,36 @@ final class DaemonClientTests: XCTestCase {
             XCTAssertEqual(error, .decoding)
         }
     }
+
+    func testServerErrorExtractsMessageFromBody() async throws {
+        let transport = StubTransport { _ in (403, #"{"error":"Remote Mode is off"}"#.data(using: .utf8)!) }
+        let client = DaemonClient(baseURL: baseURL, adminToken: "admin123", transport: transport)
+        do {
+            _ = try await client.status()
+            XCTFail("Expected serverError")
+        } catch let error as DaemonClientError {
+            XCTAssertEqual(error, .serverError(403, "Remote Mode is off"))
+            XCTAssertEqual(error.errorDescription, "Remote Mode is off")
+        }
+    }
+
+    func testServerErrorFallsBackToBadStatusWhenBodyEmpty() async throws {
+        let transport = StubTransport { _ in (403, Data()) }
+        let client = DaemonClient(baseURL: baseURL, adminToken: "admin123", transport: transport)
+        do {
+            _ = try await client.status()
+            XCTFail("Expected badStatus")
+        } catch let error as DaemonClientError {
+            XCTAssertEqual(error, .badStatus(403))
+            XCTAssertEqual(error.errorDescription, "Forbidden: turn on Remote Mode first")
+        }
+    }
+
+    func testBadStatusLocalizedDescriptions() {
+        XCTAssertEqual(DaemonClientError.badStatus(401).errorDescription, "Unauthorized: check the daemon admin token")
+        XCTAssertEqual(DaemonClientError.badStatus(404).errorDescription, "Daemon endpoint not found")
+        XCTAssertEqual(DaemonClientError.badStatus(500).errorDescription, "Daemon request failed (HTTP 500)")
+        XCTAssertEqual(DaemonClientError.invalidResponse.errorDescription, "Daemon returned an invalid HTTP response")
+        XCTAssertEqual(DaemonClientError.decoding.errorDescription, "Daemon returned an unexpected response format")
+    }
 }

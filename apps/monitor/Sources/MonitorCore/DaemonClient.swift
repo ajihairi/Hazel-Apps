@@ -55,10 +55,33 @@ public struct PairingCodeResponse: Codable, Equatable, Sendable {
     }
 }
 
-public enum DaemonClientError: Error, Equatable, Sendable {
+public enum DaemonClientError: Error, Equatable, Sendable, LocalizedError {
     case badStatus(Int)
+    case serverError(Int, String)
     case invalidResponse
     case decoding
+
+    public var errorDescription: String? {
+        switch self {
+        case .badStatus(let code):
+            return Self.message(forStatus: code)
+        case .serverError(_, let message):
+            return message
+        case .invalidResponse:
+            return "Daemon returned an invalid HTTP response"
+        case .decoding:
+            return "Daemon returned an unexpected response format"
+        }
+    }
+
+    public static func message(forStatus code: Int) -> String {
+        switch code {
+        case 401: return "Unauthorized: check the daemon admin token"
+        case 403: return "Forbidden: turn on Remote Mode first"
+        case 404: return "Daemon endpoint not found"
+        default: return "Daemon request failed (HTTP \(code))"
+        }
+    }
 }
 
 public protocol HTTPTransport: Sendable {
@@ -135,9 +158,27 @@ public struct DaemonClient: DaemonClientProtocol, Sendable {
     private func send(_ request: URLRequest, expecting expectedStatus: Int) async throws -> Data {
         let (data, response) = try await transport.send(request)
         guard response.statusCode == expectedStatus else {
-            throw DaemonClientError.badStatus(response.statusCode)
+            throw Self.error(forStatus: response.statusCode, data: data)
         }
         return data
+    }
+
+    private static func error(forStatus code: Int, data: Data) -> DaemonClientError {
+        if let message = serverErrorMessage(from: data) {
+            return .serverError(code, message)
+        }
+        return .badStatus(code)
+    }
+
+    private static func serverErrorMessage(from data: Data) -> String? {
+        struct ServerErrorBody: Decodable {
+            let error: String?
+        }
+        guard let body = try? JSONDecoder().decode(ServerErrorBody.self, from: data),
+              let message = body.error, !message.isEmpty else {
+            return nil
+        }
+        return message
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

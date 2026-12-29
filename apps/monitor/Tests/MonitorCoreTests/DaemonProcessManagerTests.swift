@@ -26,6 +26,13 @@ final class FakeLauncher: DaemonLaunching, @unchecked Sendable {
     }
 }
 
+final class PidRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pids: [Int] = []
+    func append(_ pid: Int) { lock.withLock { pids.append(pid) } }
+    var recorded: [Int] { lock.withLock { pids } }
+}
+
 final class DaemonProcessManagerTests: XCTestCase {
     private func makeTempConfigDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -160,5 +167,107 @@ final class DaemonProcessManagerTests: XCTestCase {
             (0...3).map { DaemonProcessManager.backoffDelay(attempt: $0, base: 0.5, max: 2) },
             [0.5, 1, 2, 2]
         )
+    }
+
+    func testIsRunningRejectsUnverifiedRuntimePID() throws {
+        let dir = try makeTempConfigDir()
+        let paths = HazelPaths(configDir: dir)
+        let launcher = FakeLauncher(); launcher.paths = paths
+        let manager = DaemonProcessManager(
+            paths: paths, entryPath: "/tmp/index.ts", launcher: launcher,
+            isDaemonProcessRunning: { _ in false }
+        )
+        writeRuntime(HazelRuntime(pid: 555, port: 4788, startedAt: 1), to: paths.runtimeFile)
+        XCTAssertFalse(manager.isRunning)
+    }
+
+    func testIsRunningAcceptsVerifiedRuntimePID() throws {
+        let dir = try makeTempConfigDir()
+        let paths = HazelPaths(configDir: dir)
+        let launcher = FakeLauncher(); launcher.paths = paths
+        let manager = DaemonProcessManager(
+            paths: paths, entryPath: "/tmp/index.ts", launcher: launcher,
+            isDaemonProcessRunning: { $0 == 555 }
+        )
+        writeRuntime(HazelRuntime(pid: 555, port: 4788, startedAt: 1), to: paths.runtimeFile)
+        XCTAssertTrue(manager.isRunning)
+    }
+
+    func testStopSignalsVerifiedExternalDaemonWhenNoChild() throws {
+        let dir = try makeTempConfigDir()
+        let paths = HazelPaths(configDir: dir)
+        let launcher = FakeLauncher(); launcher.paths = paths
+        let recorder = PidRecorder()
+        let manager = DaemonProcessManager(
+            paths: paths, entryPath: "/tmp/index.ts", launcher: launcher,
+            isDaemonProcessRunning: { $0 == 777 },
+            signalExternalProcess: { recorder.append($0) }
+        )
+        writeRuntime(HazelRuntime(pid: 777, port: 4788, startedAt: 1), to: paths.runtimeFile)
+
+        manager.stop()
+
+        XCTAssertEqual(recorder.recorded, [777])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.runtimeFile.path))
+    }
+
+    func testRestartStopsVerifiedExternalDaemonBeforeRelaunch() async throws {
+        let dir = try makeTempConfigDir()
+        let paths = HazelPaths(configDir: dir)
+        let launcher = FakeLauncher(); launcher.paths = paths
+        launcher.onLaunch = { pid, runtimeFile in
+            let runtime = HazelRuntime(pid: Int(pid), port: 4788, startedAt: 1)
+            try? JSONEncoder().encode(runtime).write(to: runtimeFile, options: .atomic)
+        }
+        let recorder = PidRecorder()
+        let manager = DaemonProcessManager(
+            paths: paths, entryPath: "/tmp/index.ts", launcher: launcher,
+            restartDelay: 0.01,
+            isDaemonProcessRunning: { $0 == 777 },
+            signalExternalProcess: { recorder.append($0) }
+        )
+        writeRuntime(HazelRuntime(pid: 777, port: 4788, startedAt: 1), to: paths.runtimeFile)
+
+        let restarted = try await manager.restart()
+
+        XCTAssertEqual(recorder.recorded, [777])
+        XCTAssertEqual(restarted.pid, 1000)
+        XCTAssertEqual(launcher.launched.count, 1)
+    }
+
+    func testStartThrowsExitedEarlyWhenChildDies() async throws {
+        let dir = try makeTempConfigDir()
+        let paths = HazelPaths(configDir: dir)
+        let launcher = FakeLauncher(); launcher.paths = paths
+        launcher.onLaunch = { _, _ in launcher.children.last?.running = false }
+        let manager = DaemonProcessManager(
+            paths: paths, entryPath: "/tmp/index.ts", launcher: launcher,
+            runtimePollInterval: 0.01, runtimeTimeout: 1.0
+        )
+
+        do {
+            _ = try await manager.start()
+            XCTFail("expected exitedEarly")
+        } catch {
+            XCTAssertEqual(error as? DaemonProcessError, .exitedEarly)
+        }
+        XCTAssertTrue(launcher.children[0].terminated)
+        XCTAssertTrue(launcher.children[0].waited)
+    }
+
+    func testProcessLauncherAugmentedPathPrependsBunAndHomebrew() {
+        let home = NSHomeDirectory()
+        let augmented = ProcessLauncher.augmentedPath("/usr/bin:/bin:/usr/sbin:/sbin")
+        let parts = augmented.split(separator: ":").map(String.init)
+        XCTAssertEqual(parts[0], "\(home)/.bun/bin")
+        XCTAssertEqual(parts[1], "/opt/homebrew/bin")
+        XCTAssertEqual(parts[2], "/usr/local/bin")
+        XCTAssertTrue(augmented.hasSuffix("/usr/sbin:/sbin"))
+    }
+
+    func testProcessLauncherAugmentedPathDedupes() {
+        let augmented = ProcessLauncher.augmentedPath("/usr/local/bin:/bin")
+        let count = augmented.split(separator: ":").filter { $0 == "/usr/local/bin" }.count
+        XCTAssertEqual(count, 1)
     }
 }

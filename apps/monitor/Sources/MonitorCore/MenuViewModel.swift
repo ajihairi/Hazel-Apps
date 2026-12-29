@@ -20,6 +20,7 @@ public final class MenuViewModel: ObservableObject {
     private let openURL: (URL) -> Void
     private var remoteURL: String?
     private var isObservingPower = false
+    private var errorIsFromRefresh = false
 
     public init(
         clientProvider: @escaping () -> (any DaemonClientProtocol)?,
@@ -48,11 +49,25 @@ public final class MenuViewModel: ObservableObject {
 
     public func start() async {
         observePowerIfNeeded()
-        if clientProvider() == nil {
+        let needsLaunch: Bool
+        if let client = clientProvider() {
+            do {
+                _ = try await client.status()
+                needsLaunch = false
+            } catch {
+                // A stale or unrelated runtime.json PID yields a client that can't
+                // reach a live daemon; relaunch only when nothing is already running.
+                needsLaunch = daemonManager?.isRunning != true
+            }
+        } else {
+            needsLaunch = true
+        }
+        if needsLaunch {
             do {
                 _ = try await daemonManager?.start()
+                pairing = nil
             } catch {
-                errorMessage = error.localizedDescription
+                setError(error.localizedDescription)
                 return
             }
         }
@@ -62,21 +77,25 @@ public final class MenuViewModel: ObservableObject {
     public func refresh() async {
         preventSleep = sleep.isEnabled
         guard let client = clientProvider() else {
-            errorMessage = "Daemon is not running"
+            setError("Daemon is not running", fromRefresh: true)
             return
         }
         do {
             let status = try await client.status()
             if !isUpdatingRemoteMode {
                 remoteMode = status.remoteMode
+                if !status.remoteMode { pairing = nil }
             }
             opencodeConnected = status.opencodeConnected
             daemonPort = status.port
             remoteURL = status.remoteURL
             sessions = try await client.sessions()
-            errorMessage = nil
+            if errorIsFromRefresh {
+                errorMessage = nil
+                errorIsFromRefresh = false
+            }
         } catch {
-            errorMessage = error.localizedDescription
+            setError(error.localizedDescription, fromRefresh: true)
         }
     }
 
@@ -87,7 +106,7 @@ public final class MenuViewModel: ObservableObject {
     public func setRemoteMode(_ enabled: Bool) async {
         guard !isUpdatingRemoteMode else { return }
         guard let client = clientProvider() else {
-            errorMessage = "Daemon is not running"
+            setError("Daemon is not running")
             return
         }
         let previous = remoteMode
@@ -97,16 +116,24 @@ public final class MenuViewModel: ObservableObject {
         do {
             let result = try await client.setRemoteMode(enabled)
             remoteMode = result
+            if !result { pairing = nil }
             errorMessage = nil
+            errorIsFromRefresh = false
         } catch {
             remoteMode = previous
-            errorMessage = error.localizedDescription
+            setError(error.localizedDescription)
             return
         }
         do {
+            // Refresh status-derived fields (port, connection, remote URL) and
+            // sessions, keeping the toggle result as the authoritative remote mode.
+            let status = try await client.status()
+            opencodeConnected = status.opencodeConnected
+            daemonPort = status.port
+            remoteURL = status.remoteURL
             sessions = try await client.sessions()
         } catch {
-            errorMessage = error.localizedDescription
+            setError(error.localizedDescription)
         }
     }
 
@@ -117,41 +144,43 @@ public final class MenuViewModel: ObservableObject {
 
     public func pairDevice() async {
         guard remoteMode else {
-            errorMessage = "Turn on Remote Mode to pair"
+            setError("Turn on Remote Mode to pair")
             pairing = nil
             return
         }
         guard let client = clientProvider() else {
-            errorMessage = "Daemon is not running"
+            setError("Daemon is not running")
             pairing = nil
             return
         }
         do {
             pairing = try await client.createPairingCode()
             errorMessage = nil
+            errorIsFromRefresh = false
         } catch {
             pairing = nil
-            errorMessage = error.localizedDescription
+            setError(error.localizedDescription)
         }
     }
 
     public func revokeDevices() async {
         guard let client = clientProvider() else {
-            errorMessage = "Daemon is not running"
+            setError("Daemon is not running")
             return
         }
         do {
             try await client.revokeDevices()
             pairing = nil
             errorMessage = nil
+            errorIsFromRefresh = false
         } catch {
-            errorMessage = error.localizedDescription
+            setError(error.localizedDescription)
         }
     }
 
     public func openChat() {
         let urlString: String
-        if remoteMode, let remoteURL {
+        if remoteMode, let remoteURL, !remoteURL.isEmpty {
             urlString = remoteURL.hasSuffix("/") ? remoteURL : remoteURL + "/"
         } else {
             urlString = "http://127.0.0.1:\(daemonPort ?? 4788)/"
@@ -162,13 +191,14 @@ public final class MenuViewModel: ObservableObject {
 
     public func restartDaemon() async {
         guard let daemonManager else {
-            errorMessage = "Daemon manager unavailable"
+            setError("Daemon manager unavailable")
             return
         }
         do {
             _ = try await daemonManager.restart()
+            pairing = nil
         } catch {
-            errorMessage = error.localizedDescription
+            setError(error.localizedDescription)
             return
         }
         await refresh()
@@ -180,6 +210,12 @@ public final class MenuViewModel: ObservableObject {
 
     public func dismissError() {
         errorMessage = nil
+        errorIsFromRefresh = false
+    }
+
+    private func setError(_ message: String, fromRefresh: Bool = false) {
+        errorMessage = message
+        errorIsFromRefresh = fromRefresh
     }
 
     private func observePowerIfNeeded() {

@@ -21,8 +21,16 @@ private struct MenuBarLabel: View {
     @ObservedObject var model: MenuViewModel
 
     var body: some View {
-        Image(systemName: model.powerSource == .pluggedIn ? "bolt.fill" : "battery.75")
-        Text(model.remoteMode ? "Hazel • Remote" : "Hazel")
+        Image(systemName: MenuBarStatus.icon(for: model.powerSource))
+        Text(labelText)
+    }
+
+    private var labelText: String {
+        var text = model.remoteMode ? "Hazel • Remote" : "Hazel"
+        if let summary = MenuBarStatus.sessionSummary(model.sessions) {
+            text += " \(summary)"
+        }
+        return text
     }
 }
 
@@ -40,8 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sleepController = SleepController(manager: SystemSleepActivityManager(), defaults: .standard)
         let power = IOKitPowerSourceProvider()
         let entryPath = ProcessInfo.processInfo.environment["HAZEL_DAEMON_ENTRY"]
-            ?? URL(fileURLWithPath: NSHomeDirectory())
-                .appendingPathComponent("works/inari.id/Hazel-Apps/apps/daemon/src/index.ts").path
+            ?? Self.defaultEntryPath()
         let daemonManager = DaemonProcessManager(paths: paths, entryPath: entryPath)
         let supervisor = DaemonSupervisor(manager: daemonManager)
 
@@ -51,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.model = MenuViewModel(
             clientProvider: {
                 guard let runtime = try? paths.readRuntime(),
-                      processIsAlive(pid: runtime.pid),
+                      processIsHazelDaemon(pid: runtime.pid),
                       let adminToken = try? paths.readAdminToken(),
                       let baseURL = URL(string: "http://127.0.0.1:\(runtime.port)") else {
                     return nil
@@ -65,6 +72,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openURL: { url in _ = NSWorkspace.shared.open(url) }
         )
         super.init()
+    }
+
+    /// Prefer the daemon entrypoint next to this worktree checkout, so the built
+    /// app supervises the same repo even outside `~/works/inari.id/Hazel-Apps`.
+    private static func defaultEntryPath() -> String {
+        let repoRoot = Bundle.main.bundleURL      // …/apps/monitor/dist/Hazel-Monitor.app
+            .deletingLastPathComponent()          // dist
+            .deletingLastPathComponent()          // monitor
+            .deletingLastPathComponent()          // apps
+            .deletingLastPathComponent()          // repo root
+        let worktreeCandidate = repoRoot.appendingPathComponent("apps/daemon/src/index.ts")
+        if FileManager.default.fileExists(atPath: worktreeCandidate.path) {
+            return worktreeCandidate.path
+        }
+        return URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("works/inari.id/Hazel-Apps/apps/daemon/src/index.ts").path
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
