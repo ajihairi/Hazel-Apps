@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import { formatClock } from '../lib/format'
-import type { Attachment, RoomMessage, SessionStatus } from '../types'
+import type { Attachment, RoomMessage, SessionStatus, TurnPart } from '../types'
 import { AttachmentList } from './AttachmentView'
 import { BrandMark } from './BrandMark'
 
@@ -17,6 +17,48 @@ interface MessageBubbleProps {
   sessionStatus?: SessionStatus
   onOpenMedia: (attachments: Attachment[], index: number) => void
   onRetry?: (message: RoomMessage) => void
+}
+
+function ActivityFooter({
+  parts,
+  standalone = false,
+}: {
+  parts: Extract<TurnPart, { kind: 'tool' }>[]
+  standalone?: boolean
+}) {
+  const running = parts.filter((part) => part.state === 'running').length
+  const failed = parts.filter((part) => part.state === 'failed').length
+  return (
+    <details className={`tool-footer ${standalone ? 'standalone' : ''}`}>
+      <summary>
+        <ChevronRight size={12} className="tool-footer-chevron" />
+        {running > 0 && <Loader2 size={11} className="spin" />}
+        {failed > 0 && <AlertTriangle size={11} />}
+        <span>
+          {parts.length} step{parts.length === 1 ? '' : 's'}
+          {failed > 0 ? ` · ${failed} failed` : ''}
+        </span>
+      </summary>
+      <div className="tool-footer-body">
+        {parts.map((part) => (
+          <div key={part.id} className={`tool-activity ${part.state}`}>
+            <span className="tool-icon">
+              {part.state === 'running' ? (
+                <Loader2 size={13} className="spin" />
+              ) : part.state === 'completed' ? (
+                <Check size={13} />
+              ) : (
+                <X size={13} />
+              )}
+            </span>
+            <Terminal size={13} />
+            <span className="tool-name">{part.label || part.name}</span>
+            <span className="tool-state">{part.state}</span>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
 }
 
 export function MessageBubble({
@@ -28,12 +70,29 @@ export function MessageBubble({
   const isAssistant = message.role === 'assistant'
   const attachments = message.attachments ?? []
   const parts = message.parts ?? []
-  const textParts = parts.filter((part): part is Extract<typeof part, { kind: 'text' }> => part.kind === 'text')
-  const activityParts = parts.filter((part): part is Extract<typeof part, { kind: 'tool' }> => part.kind === 'tool')
-  const hasStructuredText = isAssistant && textParts.length > 0
+  const textParts = parts.filter(
+    (part): part is Extract<TurnPart, { kind: 'text' }> => part.kind === 'text',
+  )
+  const activityParts = parts.filter(
+    (part): part is Extract<TurnPart, { kind: 'tool' }> => part.kind === 'tool',
+  )
+  const hasStructuredText = isAssistant && textParts.some((part) => part.text.trim().length > 0)
   const text = message.text?.trim() ?? ''
-  const runningTools = activityParts.filter((part) => part.state === 'running').length
-  const failedTools = activityParts.filter((part) => part.state === 'failed').length
+  const hasReplyText = hasStructuredText || text.length > 0
+
+  if (isAssistant && !hasReplyText && attachments.length === 0) {
+    if (activityParts.length === 0) return null
+    return (
+      <article className="message-row assistant activity-only">
+        <div className="message-avatar">
+          <BrandMark size={24} />
+        </div>
+        <div className="message-column">
+          <ActivityFooter parts={activityParts} standalone />
+        </div>
+      </article>
+    )
+  }
 
   return (
     <article className={`message-row ${isAssistant ? 'assistant' : 'user'} ${message.status}`}>
@@ -61,61 +120,24 @@ export function MessageBubble({
           <div className={`assistant-card ${message.status === 'running' ? 'streaming' : ''}`}>
             <div className="assistant-parts">
               {hasStructuredText ? (
-                textParts.map((part) => (
-                  <p key={part.id} className="assistant-text">
-                    {part.text}
-                  </p>
-                ))
-              ) : text ? (
+                textParts
+                  .filter((part) => part.text.trim().length > 0)
+                  .map((part) => (
+                    <p key={part.id} className="assistant-text">
+                      {part.text}
+                    </p>
+                  ))
+              ) : (
                 <p className="assistant-text">{text}</p>
-              ) : message.status === 'running' ? (
-                <div className="typing-indicator" aria-label="Assistant is working">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-              ) : null}
-              {message.status === 'running' && hasStructuredText && (
+              )}
+              {message.status === 'running' && (
                 <span className="stream-cursor" aria-label="Assistant is working" />
               )}
             </div>
             {attachments.length > 0 && (
               <AttachmentList attachments={attachments} onOpenMedia={onOpenMedia} />
             )}
-            {activityParts.length > 0 && (
-              <details className="tool-footer">
-                <summary>
-                  <ChevronRight size={12} className="tool-footer-chevron" />
-                  {runningTools > 0 && <Loader2 size={11} className="spin" />}
-                  {failedTools > 0 && <AlertTriangle size={11} />}
-                  <span>
-                    {runningTools > 0
-                      ? `Working · ${activityParts.length} step${activityParts.length === 1 ? '' : 's'}`
-                      : failedTools > 0
-                        ? `${activityParts.length} step${activityParts.length === 1 ? '' : 's'} · ${failedTools} failed`
-                        : `${activityParts.length} step${activityParts.length === 1 ? '' : 's'}`}
-                  </span>
-                </summary>
-                <div className="tool-footer-body">
-                  {activityParts.map((part) => (
-                    <div key={part.id} className={`tool-activity ${part.state}`}>
-                      <span className="tool-icon">
-                        {part.state === 'running' ? (
-                          <Loader2 size={13} className="spin" />
-                        ) : part.state === 'completed' ? (
-                          <Check size={13} />
-                        ) : (
-                          <X size={13} />
-                        )}
-                      </span>
-                      <Terminal size={13} />
-                      <span className="tool-name">{part.label || part.name}</span>
-                      <span className="tool-state">{part.state}</span>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            )}
+            {activityParts.length > 0 && <ActivityFooter parts={activityParts} />}
           </div>
         ) : (
           <div className="user-turn">
