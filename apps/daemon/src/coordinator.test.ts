@@ -137,6 +137,48 @@ test("validates and maps attachments to OpenCode prompt files", async () => {
   expect(promptInputs).toHaveLength(1);
 });
 
+test("dispatches slash commands and passes agent mentions", async () => {
+  const commandCalls: unknown[] = [];
+  const compactCalls: string[] = [];
+  const promptInputs: unknown[] = [];
+  const adapter = baseAdapter({
+    prompt: async (input) => {
+      promptInputs.push(input);
+      return { id: "om1", sessionID: input.sessionID, time: { created: 1 } };
+    },
+    listCommands: async () => [{ name: "review", description: "review changes" }],
+    listAgents: async () => [{ id: "plan", name: "Plan", description: null, mode: "primary" }],
+    command: async (input) => {
+      commandCalls.push(input);
+    },
+    compact: async (sessionID) => {
+      compactCalls.push(sessionID);
+    },
+  });
+  const { coordinator } = await setup(adapter);
+
+  await coordinator.sendMessage({ sessionId: "s1", text: "/review commit", clientMessageId: "c1" });
+  expect(commandCalls).toEqual([{ sessionID: "s1", name: "review", text: "commit" }]);
+
+  await coordinator.sendMessage({ sessionId: "s1", text: "/compact", clientMessageId: "c2" });
+  expect(compactCalls).toEqual(["s1"]);
+
+  await coordinator.sendMessage({ sessionId: "s1", text: "ask @plan to help", clientMessageId: "c3" });
+  expect(promptInputs).toEqual([
+    {
+      sessionID: "s1",
+      text: "ask @plan to help",
+      id: "msg_c3",
+      agents: [{ name: "plan", mention: { start: 4, end: 9, text: "@plan" } }],
+    },
+  ]);
+
+  const suggestions = await coordinator.getSuggestions("s1");
+  expect(suggestions.commands[0]?.name).toBe("compact");
+  expect(suggestions.commands[1]?.name).toBe("review");
+  expect(suggestions.agents.map((agent) => agent.id)).toEqual(["plan"]);
+});
+
 test("prompt failure marks user message failed and rethrows", async () => {
   const adapter = baseAdapter({
     prompt: async () => {

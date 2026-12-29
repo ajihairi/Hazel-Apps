@@ -1,8 +1,41 @@
 import { ArrowUp, FileText, Loader2, Paperclip, RotateCcw, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HazelApi } from '../api'
 import { formatBytes, mediaKind } from '../lib/format'
-import type { Attachment, SessionSummary } from '../types'
+import type { Attachment, SessionSuggestions, SessionSummary } from '../types'
+
+type TriggerKind = 'slash' | 'mention'
+
+interface Trigger {
+  kind: TriggerKind
+  query: string
+  start: number
+  end: number
+}
+
+interface SuggestionItem {
+  key: string
+  primary: string
+  secondary: string
+  insert: string
+}
+
+const EMPTY_SUGGESTIONS: SessionSuggestions = { commands: [], agents: [] }
+
+function findTrigger(value: string, caret: number): Trigger | null {
+  const before = value.slice(0, caret)
+  const match = /(?:^|\s)([/@])([^\s/@]*)$/.exec(before)
+  if (!match) return null
+  const symbol = match[1]
+  const query = match[2]
+  const start = caret - query.length - 1
+  return {
+    kind: symbol === '/' ? 'slash' : 'mention',
+    query: query.toLowerCase(),
+    start,
+    end: caret,
+  }
+}
 
 interface PendingAttachment {
   localId: string
@@ -21,10 +54,86 @@ interface ComposerProps {
 
 export function Composer({ api, selectedSession, onSend }: ComposerProps) {
   const [text, setText] = useState('')
+  const [caret, setCaret] = useState(0)
   const [pending, setPending] = useState<PendingAttachment[]>([])
   const [dragging, setDragging] = useState(false)
+  const [suggestions, setSuggestions] = useState<SessionSuggestions>(EMPTY_SUGGESTIONS)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [dismissed, setDismissed] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const suggestionMenuRef = useRef<HTMLDivElement>(null)
+
+  const sessionId = selectedSession?.id ?? null
+
+  useEffect(() => {
+    if (!sessionId) {
+      setSuggestions(EMPTY_SUGGESTIONS)
+      return
+    }
+    let disposed = false
+    setSuggestions(EMPTY_SUGGESTIONS)
+    api
+      .getSuggestions(sessionId)
+      .then((data) => {
+        if (!disposed) setSuggestions(data)
+      })
+      .catch(() => {
+        if (!disposed) setSuggestions(EMPTY_SUGGESTIONS)
+      })
+    return () => {
+      disposed = true
+    }
+  }, [api, sessionId])
+
+  const trigger = useMemo(() => findTrigger(text, caret), [text, caret])
+  const items = useMemo<SuggestionItem[]>(() => {
+    if (!trigger) return []
+    if (trigger.kind === 'slash') {
+      return suggestions.commands
+        .filter(
+          (command) =>
+            !trigger.query ||
+            command.name.toLowerCase().includes(trigger.query) ||
+            (command.description ?? '').toLowerCase().includes(trigger.query),
+        )
+        .map((command) => ({
+          key: `slash:${command.name}`,
+          primary: `/${command.name}`,
+          secondary: command.description ?? '',
+          insert: `/${command.name}`,
+        }))
+    }
+    return suggestions.agents
+      .filter(
+        (agent) =>
+          !trigger.query ||
+          agent.id.toLowerCase().includes(trigger.query) ||
+          agent.name.toLowerCase().includes(trigger.query) ||
+          (agent.description ?? '').toLowerCase().includes(trigger.query),
+      )
+      .map((agent) => ({
+        key: `mention:${agent.id}`,
+        primary: `@${agent.id}`,
+        secondary: [agent.name, agent.description].filter(Boolean).join(' · '),
+        insert: `@${agent.id}`,
+      }))
+  }, [suggestions, trigger])
+
+  const suggestionOpen =
+    trigger !== null && items.length > 0 && !dismissed && selectedSession !== null
+  const safeIndex = Math.min(activeIndex, Math.max(0, items.length - 1))
+
+  useEffect(() => {
+    setActiveIndex(0)
+    setDismissed(false)
+  }, [trigger?.kind, trigger?.query])
+
+  useEffect(() => {
+    if (!suggestionOpen) return
+    const active = suggestionMenuRef.current?.querySelector('.suggestion-item.active')
+    active?.scrollIntoView({ block: 'nearest' })
+  }, [safeIndex, suggestionOpen])
 
   useEffect(() => {
     const el = textareaRef.current
@@ -101,10 +210,27 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
     !failed &&
     (text.trim().length > 0 || readyAttachments.length > 0)
 
+  const applySuggestion = (item: SuggestionItem) => {
+    if (!trigger) return
+    const nextText = `${text.slice(0, trigger.start)}${item.insert} ${text.slice(trigger.end)}`
+    const nextCaret = trigger.start + item.insert.length + 1
+    setText(nextText)
+    setCaret(nextCaret)
+    setDismissed(false)
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(nextCaret, nextCaret)
+    })
+  }
+
   const submit = () => {
     if (!canSend) return
     onSend(text.trim(), readyAttachments)
     setText('')
+    setCaret(0)
+    setDismissed(false)
     setPending((items) => {
       for (const item of items) {
         if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
@@ -115,6 +241,32 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
 
   return (
     <div className="composer-wrap">
+      {suggestionOpen && (
+        <div
+          ref={suggestionMenuRef}
+          className="suggestion-menu"
+          role="listbox"
+          aria-label={trigger.kind === 'slash' ? 'Slash commands' : 'Mention agents'}
+        >
+          {items.map((item, index) => (
+            <button
+              key={item.key}
+              type="button"
+              role="option"
+              aria-selected={index === safeIndex}
+              className={`suggestion-item ${index === safeIndex ? 'active' : ''}`}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                applySuggestion(item)
+              }}
+              onMouseEnter={() => setActiveIndex(index)}
+            >
+              <span className="suggestion-primary">{item.primary}</span>
+              {item.secondary && <span className="suggestion-secondary">{item.secondary}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         className={`composer ${dragging ? 'dragging' : ''}`}
         onDragOver={(event) => {
@@ -216,7 +368,12 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
                 : 'Select a session to start messaging…'
             }
             disabled={!selectedSession}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value)
+              setCaret(event.target.selectionStart ?? event.target.value.length)
+              setDismissed(false)
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files ?? [])
               if (files.length > 0) {
@@ -225,13 +382,28 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
               }
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
               if (
                 event.key === 'Enter' &&
-                (event.metaKey || event.ctrlKey) &&
-                !event.nativeEvent.isComposing
+                (event.metaKey || event.ctrlKey)
               ) {
                 event.preventDefault()
                 submit()
+                return
+              }
+              if (!suggestionOpen) return
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setActiveIndex((index) => (safeIndex + 1) % items.length)
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setActiveIndex((index) => (safeIndex - 1 + items.length) % items.length)
+              } else if (event.key === 'Enter' || event.key === 'Tab') {
+                event.preventDefault()
+                applySuggestion(items[safeIndex])
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                setDismissed(true)
               }
             }}
           />

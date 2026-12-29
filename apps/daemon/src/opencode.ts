@@ -1,15 +1,27 @@
 import { OpenCode } from "@opencode/client";
 import { Service } from "@opencode/client/service";
 import type {
+  AgentSuggestion,
+  CommandSuggestion,
   ContextUsage,
+  OpenCodeCommandInput,
   OpenCodeEvent,
+  OpenCodePromptAgent,
   OpenCodePromptFile,
   OpenCodePromptResult,
   PermissionItem,
   SessionSummary,
 } from "./types";
 
-export type { OpenCodeEvent, OpenCodePromptFile, OpenCodePromptResult } from "./types";
+export type {
+  AgentSuggestion,
+  CommandSuggestion,
+  OpenCodeCommandInput,
+  OpenCodeEvent,
+  OpenCodePromptAgent,
+  OpenCodePromptFile,
+  OpenCodePromptResult,
+} from "./types";
 
 export class OpenCodeUnavailableError extends Error {
   constructor(message = "OpenCode service unavailable", options?: { cause?: unknown }) {
@@ -22,12 +34,22 @@ export interface OpenCodeAdapter {
   discover(): Promise<void>;
   isConnected(): boolean;
   listSessions(): Promise<SessionSummary[]>;
-  prompt(input: { sessionID: string; text: string; id?: string; files?: OpenCodePromptFile[] }): Promise<OpenCodePromptResult>;
+  prompt(input: {
+    sessionID: string;
+    text: string;
+    id?: string;
+    files?: OpenCodePromptFile[];
+    agents?: OpenCodePromptAgent[];
+  }): Promise<OpenCodePromptResult>;
   listPermissions(): Promise<PermissionItem[]>;
   replyPermission(input: { sessionID: string; requestID: string; decision: "once" | "always" | "reject" }): Promise<void>;
   listMessages(sessionID: string): Promise<Array<Record<string, unknown>>>;
   subscribe(signal: AbortSignal): AsyncIterable<OpenCodeEvent>;
   getContextUsage?(sessionID: string): Promise<ContextUsage | null>;
+  listCommands?(directory: string): Promise<CommandSuggestion[]>;
+  listAgents?(directory: string): Promise<AgentSuggestion[]>;
+  command?(input: OpenCodeCommandInput): Promise<void>;
+  compact?(sessionID: string): Promise<void>;
 }
 
 interface RawContextUsage {
@@ -82,6 +104,18 @@ interface RawPermissionList {
   data: RawPermission[];
 }
 
+interface RawCommandList {
+  data: Array<{ name?: string; description?: string }>;
+}
+
+interface RawAgentList {
+  data: Array<{ id?: string; name?: string; description?: string; mode?: string; hidden?: boolean }>;
+}
+
+interface RawLocationInput {
+  location?: { directory?: string };
+}
+
 export interface TestOpenCodeClient {
   session?: {
     list?: () => Promise<RawSessionList>;
@@ -91,7 +125,16 @@ export interface TestOpenCodeClient {
       text: string;
       id?: string;
       files?: OpenCodePromptFile[];
+      agents?: OpenCodePromptAgent[];
     }) => Promise<OpenCodePromptResult>;
+    command?: (input: OpenCodeCommandInput) => Promise<void>;
+    compact?: (input: { sessionID: string }) => Promise<unknown>;
+  };
+  command?: {
+    list?: (input?: RawLocationInput) => Promise<RawCommandList>;
+  };
+  agent?: {
+    list?: (input?: RawLocationInput) => Promise<RawAgentList>;
   };
   permission?: {
     request?: { list?: (input: Record<string, never>) => Promise<RawPermissionList> };
@@ -149,6 +192,31 @@ export function createAdapterForTest(client: TestOpenCodeClient): OpenCodeAdapte
     async prompt(input) {
       if (!client.session?.prompt) throw new OpenCodeUnavailableError("prompt unavailable");
       return client.session.prompt(input);
+    },
+    async listCommands(directory) {
+      const result = await (client.command?.list?.({ location: { directory } }) ?? Promise.resolve({ data: [] }));
+      return (result?.data ?? [])
+        .filter((item): item is { name: string; description?: string } => typeof item.name === "string" && item.name.length > 0)
+        .map((item) => ({ name: item.name, description: item.description ?? null }));
+    },
+    async listAgents(directory) {
+      const result = await (client.agent?.list?.({ location: { directory } }) ?? Promise.resolve({ data: [] }));
+      return (result?.data ?? [])
+        .filter((item) => !item.hidden && typeof item.id === "string" && item.id.length > 0)
+        .map((item) => ({
+          id: String(item.id),
+          name: item.name || String(item.id),
+          description: item.description ?? null,
+          mode: item.mode ?? null,
+        }));
+    },
+    async command(input) {
+      if (!client.session?.command) throw new OpenCodeUnavailableError("command unavailable");
+      await client.session.command(input);
+    },
+    async compact(sessionID) {
+      if (!client.session?.compact) throw new OpenCodeUnavailableError("compact unavailable");
+      await client.session.compact({ sessionID });
     },
     async listPermissions() {
       const result = await (client.permission?.request?.list?.({}) ?? Promise.resolve({ data: [] }));
@@ -237,8 +305,36 @@ export function createLiveAdapter(): OpenCodeAdapter {
         text: input.text,
         id: input.id,
         files: input.files,
+        agents: input.agents,
       });
       return result as unknown as OpenCodePromptResult;
+    },
+    async listCommands(directory) {
+      const current = requireClient();
+      const result = await current.command.list({ location: { directory } });
+      return (result?.data ?? [])
+        .filter((item): item is { name: string; description?: string } => typeof item.name === "string" && item.name.length > 0)
+        .map((item) => ({ name: item.name, description: item.description ?? null }));
+    },
+    async listAgents(directory) {
+      const current = requireClient();
+      const result = await current.agent.list({ location: { directory } });
+      return (result?.data ?? [])
+        .filter((item) => !item.hidden && typeof item.id === "string" && item.id.length > 0)
+        .map((item) => ({
+          id: String(item.id),
+          name: item.name || String(item.id),
+          description: item.description ?? null,
+          mode: item.mode ?? null,
+        }));
+    },
+    async command(input) {
+      const current = requireClient();
+      await current.session.command(input);
+    },
+    async compact(sessionID) {
+      const current = requireClient();
+      await current.session.compact({ sessionID });
     },
     async listPermissions() {
       const current = requireClient();

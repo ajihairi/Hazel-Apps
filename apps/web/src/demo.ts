@@ -8,6 +8,7 @@ import type {
   RoomSnapshot,
   SendMessageInput,
   ServerEvent,
+  SessionSuggestions,
   SessionSummary,
 } from './types'
 
@@ -254,6 +255,29 @@ export function createDemoApi(): HazelApi {
         compactionTriggerPercent: Math.round((compactionTrigger / limit) * 100),
         compacted: false,
         compactionCount: 0,
+      }
+    },
+
+    async getSuggestions(_sessionId): Promise<SessionSuggestions> {
+      return {
+        commands: [
+          { name: 'compact', description: 'Compact session context' },
+          { name: 'init', description: 'Guided AGENTS.md setup' },
+          { name: 'review', description: 'Review changes [commit|branch|pr]' },
+          { name: 'goal', description: 'Keep working until an objective is met' },
+          { name: 'caveman', description: 'Activate caveman compression mode' },
+          { name: 'uteuk.process', description: 'Process Inbox into PARA structure' },
+          { name: 'uteuk.daily', description: "Update today's daily note" },
+          { name: 'fal:generate-image', description: 'Generate an image from a prompt' },
+        ],
+        agents: [
+          { id: 'build', name: 'Build', description: 'Default agent. Executes tools.', mode: 'primary' },
+          { id: 'plan', name: 'Plan', description: 'Read-only planning agent.', mode: 'primary' },
+          { id: 'explore', name: 'Explore', description: 'Read-only search agent.', mode: 'subagent' },
+          { id: 'general', name: 'General', description: 'General-purpose agent.', mode: 'subagent' },
+          { id: 'cavecrew-builder', name: 'builder', description: 'Surgical 1-2 file edits.', mode: 'primary' },
+          { id: 'cavecrew-reviewer', name: 'reviewer', description: 'Focused diff review.', mode: 'subagent' },
+        ],
       }
     },
 

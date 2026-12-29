@@ -4,7 +4,14 @@ import type { OpenCodeAdapter, OpenCodePromptFile } from "./opencode";
 import type { RoomProjector } from "./room-projector";
 import type { RoomStore } from "./room-store";
 import type { SessionMonitor } from "./session-monitor";
-import type { Attachment, RoomMessage } from "./types";
+import type {
+  AgentSuggestion,
+  Attachment,
+  CommandSuggestion,
+  OpenCodePromptAgent,
+  RoomMessage,
+  SessionSuggestions,
+} from "./types";
 import type { UploadStore } from "./uploads";
 
 export const MAX_MESSAGE_ATTACHMENTS = 10;
@@ -46,6 +53,32 @@ export interface CoordinatorDeps {
   uploads: UploadStore;
   clock?: () => number;
   backoff?: { initialMs?: number; maxMs?: number };
+}
+
+const COMPACT_COMMAND: CommandSuggestion = {
+  name: "compact",
+  description: "Compact session context",
+};
+
+function findAgentMentions(text: string, agents: AgentSuggestion[]): OpenCodePromptAgent[] {
+  if (!text.includes("@") || agents.length === 0) return [];
+  const byId = new Map(agents.map((agent) => [agent.id.toLowerCase(), agent]));
+  const byName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent]));
+  const found = new Map<string, OpenCodePromptAgent>();
+  const pattern = /(^|\s)@([A-Za-z0-9][A-Za-z0-9._-]*)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const token = match[2];
+    const agent = byId.get(token.toLowerCase()) ?? byName.get(token.toLowerCase());
+    if (!agent || found.has(agent.id)) continue;
+    const start = match.index + match[1].length;
+    const end = start + token.length + 1;
+    found.set(agent.id, {
+      name: agent.id,
+      mention: { start, end, text: `@${token}` },
+    });
+  }
+  return [...found.values()];
 }
 
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -164,21 +197,57 @@ export class Coordinator {
 
     const promptId = `msg_${input.clientMessageId.replace(/[^A-Za-z0-9]/g, "")}`;
     try {
-      const result = await this.adapter.prompt({
-        sessionID: input.sessionId,
-        text,
-        id: promptId,
-        ...(files.length > 0 ? { files } : {}),
-      });
+      const slash = /^\/([A-Za-z0-9][A-Za-z0-9._:-]*)(?:\s+([\s\S]*))?$/.exec(text.trim());
+      let commandName: string | null = null;
+      let commandArgs = "";
+      if (slash) {
+        const name = slash[1];
+        commandArgs = slash[2]?.trim() ?? "";
+        if (name === "compact" && this.adapter.compact) {
+          commandName = name;
+        } else if (this.adapter.command) {
+          const commands = await this.listCommands(session.directory);
+          if (commands.some((command) => command.name === name)) commandName = name;
+        }
+      }
+
+      let openCodeMessageId: string | null = null;
+      if (commandName === "compact") {
+        await this.adapter.compact?.(input.sessionId);
+      } else if (commandName) {
+        const agents = commandArgs.includes("@")
+          ? findAgentMentions(commandArgs, await this.listAgents(session.directory))
+          : [];
+        await this.adapter.command?.({
+          sessionID: input.sessionId,
+          name: commandName,
+          text: commandArgs,
+          ...(files.length > 0 ? { files } : {}),
+          ...(agents.length > 0 ? { agents } : {}),
+        });
+      } else {
+        const agents = text.includes("@")
+          ? findAgentMentions(text, await this.listAgents(session.directory))
+          : [];
+        const result = await this.adapter.prompt({
+          sessionID: input.sessionId,
+          text,
+          id: promptId,
+          ...(files.length > 0 ? { files } : {}),
+          ...(agents.length > 0 ? { agents } : {}),
+        });
+        openCodeMessageId = result.id;
+      }
+
       const updated =
         this.store.updateMessage(message.id, {
           status: "running",
-          openCodeMessageId: result.id,
+          openCodeMessageId,
         }) ?? message;
       this.projector.registerPrompt({
         userMessageId: message.id,
         sessionId: input.sessionId,
-        openCodeMessageId: result.id,
+        openCodeMessageId,
         startedAt,
       });
       this.hub.publish({ type: "room.message.upserted", message: updated });
@@ -187,6 +256,37 @@ export class Coordinator {
       const failed = this.store.updateMessage(message.id, { status: "failed" }) ?? message;
       this.hub.publish({ type: "room.message.upserted", message: failed });
       throw err;
+    }
+  }
+
+  async getSuggestions(sessionId: string): Promise<SessionSuggestions> {
+    const session = this.monitor.getSessions().find((item) => item.id === sessionId);
+    if (!session) throw new SessionNotFoundError(sessionId);
+    const [commands, agents] = await Promise.all([
+      this.listCommands(session.directory),
+      this.listAgents(session.directory),
+    ]);
+    const withCompact = commands.some((command) => command.name === "compact")
+      ? commands
+      : [COMPACT_COMMAND, ...commands];
+    return { commands: withCompact, agents };
+  }
+
+  private async listCommands(directory: string): Promise<CommandSuggestion[]> {
+    if (!this.adapter.listCommands) return [];
+    try {
+      return await this.adapter.listCommands(directory);
+    } catch {
+      return [];
+    }
+  }
+
+  private async listAgents(directory: string): Promise<AgentSuggestion[]> {
+    if (!this.adapter.listAgents) return [];
+    try {
+      return await this.adapter.listAgents(directory);
+    } catch {
+      return [];
     }
   }
 

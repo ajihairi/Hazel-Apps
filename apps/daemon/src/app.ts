@@ -21,6 +21,7 @@ export interface AppDeps {
   auth: AuthStore;
   coordinator: Pick<Coordinator, "isConnected" | "sendMessage" | "replyPermission"> & {
     getContextUsage?: Coordinator["getContextUsage"];
+    getSuggestions?: Coordinator["getSuggestions"];
   };
   monitor: Pick<SessionMonitor, "getSessions" | "getPermissions">;
   projector: Pick<RoomProjector, "listMessages">;
@@ -162,6 +163,18 @@ export function createApp(deps: AppDeps): Hono {
       ? await deps.coordinator.getContextUsage(sessionId)
       : null;
     return c.json({ data });
+  });
+
+  app.get("/api/sessions/:sessionId/suggestions", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!sessionId) return c.json({ error: "sessionId required" }, 400);
+    if (!deps.coordinator.getSuggestions) return c.json({ data: { commands: [], agents: [] } });
+    try {
+      return c.json({ data: await deps.coordinator.getSuggestions(sessionId) });
+    } catch (err) {
+      if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
+      return c.json({ error: err instanceof Error ? err.message : "suggestions failed" }, 500);
+    }
   });
 
   app.get("/api/room/messages", (c) =>

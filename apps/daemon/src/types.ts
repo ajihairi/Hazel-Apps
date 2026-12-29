@@ -49,6 +49,23 @@ export interface RoomMessage {
   openCodeMessageId?: string | null;
 }
 
+export interface CommandSuggestion {
+  name: string;
+  description?: string | null;
+}
+
+export interface AgentSuggestion {
+  id: string;
+  name: string;
+  description?: string | null;
+  mode?: string | null;
+}
+
+export interface SessionSuggestions {
+  commands: CommandSuggestion[];
+  agents: AgentSuggestion[];
+}
+
 export interface ContextUsage {
   sessionId: string;
   used: number;
@@ -104,6 +121,23 @@ export interface OpenCodePromptFile {
   uri: string;
   name?: string;
   description?: string;
+}
+
+export interface OpenCodePromptAgent {
+  name: string;
+  mention?: {
+    start: number;
+    end: number;
+    text: string;
+  };
+}
+
+export interface OpenCodeCommandInput {
+  sessionID: string;
+  name: string;
+  text: string;
+  files?: OpenCodePromptFile[];
+  agents?: OpenCodePromptAgent[];
 }
 
 export interface OpenCodePromptResult {

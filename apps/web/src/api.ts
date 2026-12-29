@@ -7,6 +7,7 @@ import type {
   RoomSnapshot,
   SendMessageInput,
   ServerEvent,
+  SessionSuggestions,
   SessionSummary,
 } from './types'
 
@@ -25,6 +26,7 @@ export interface HazelApi {
   pair(code: string): Promise<{ token: string }>
   getSessions(): Promise<SessionSummary[]>
   getContextUsage(sessionId: string): Promise<ContextUsage | null>
+  getSuggestions(sessionId: string): Promise<SessionSuggestions>
   getRoom(): Promise<RoomSnapshot>
   sendMessage(input: SendMessageInput): Promise<RoomMessage>
   upload(file: File): Promise<Attachment>
@@ -132,6 +134,14 @@ export function createApi({
       const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`)
       const body = (await response.json()) as { data: ContextUsage | null }
       return body.data ?? null
+    },
+
+    async getSuggestions(sessionId) {
+      const response = await request(
+        `/api/sessions/${encodeURIComponent(sessionId)}/suggestions`,
+      )
+      const body = (await response.json()) as { data?: SessionSuggestions }
+      return body.data ?? { commands: [], agents: [] }
     },
 
     async getRoom() {
