@@ -13,6 +13,8 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/HazelMonitor" "$APP_DIR/Contents/MacOS/HazelMonitor"
 cp "$MONITOR_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+cp "$MONITOR_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+cp "$MONITOR_DIR/Resources/MenuBarIcon.png" "$APP_DIR/Contents/Resources/MenuBarIcon.png"
 codesign --force --deep --sign - "$APP_DIR"
 
 echo "Built $APP_DIR"

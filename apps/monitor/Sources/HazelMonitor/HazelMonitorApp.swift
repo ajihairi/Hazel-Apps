@@ -21,8 +21,15 @@ private struct MenuBarLabel: View {
     @ObservedObject var model: MenuViewModel
 
     var body: some View {
-        Image(systemName: MenuBarStatus.icon(for: model.powerSource))
-        Text(labelText)
+        Group {
+            if let icon = MenuBarBrand.icon {
+                Image(nsImage: icon)
+            } else {
+                Image(systemName: MenuBarStatus.icon(for: model.powerSource))
+            }
+        }
+        .accessibilityLabel(labelText)
+        .help(labelText)
     }
 
     private var labelText: String {
@@ -32,6 +39,19 @@ private struct MenuBarLabel: View {
         }
         return text
     }
+}
+
+@MainActor
+private enum MenuBarBrand {
+    static let icon: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+              let image = NSImage(contentsOf: url) else {
+            return nil
+        }
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = true
+        return image
+    }()
 }
 
 @MainActor
