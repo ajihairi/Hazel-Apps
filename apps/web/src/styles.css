@@ -2093,7 +2093,7 @@ video {
   }
 
   .thread-bottom {
-    padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+    padding: 6px 10px 8px;
   }
 
   .composer-hint {
@@ -2119,6 +2119,25 @@ video {
 
   .attachment-grid.has-visual {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (display-mode: standalone) and (max-width: 820px) {
+  html,
+  body,
+  #root,
+  .chat-shell,
+  .chat-main {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .thread-bottom {
+    padding-bottom: 8px;
+  }
+
+  .pairing-screen {
+    padding-bottom: 16px;
   }
 }
 
