@@ -1,6 +1,10 @@
-# Hazel Daemon + HazelChat PWA Implementation Plan
+---
+status: draft
+---
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+# Plan — HazelChat
+
+> **HOW.** Step-by-step implementation plan. Steps map one-to-one to `task.md` entries T1..Tn. Repo rule: agent writes code/tests/docs only; human runs commands and commits.
 
 **Goal:** Build the local Hazel daemon and HazelChat PWA: one chat room that lists recent OpenCode sessions, tags one session per message, streams assistant text plus compact tool activity, handles permissions, pairing auth, and Tailscale Remote Mode.
 
@@ -8,7 +12,65 @@
 
 **Tech Stack:** Bun 1.4.5, TypeScript strict, Hono, `@opencode/client@2.6.7`, `bun:sqlite`, Vite + React + TypeScript, `vite-plugin-pwa`, `bun test` (daemon), Vitest + Testing Library (web).
 
-**Spec:** `docs/superpowers/specs/2026-12-29-hazel-apps-design.md`
+**Spec:** `HazelChat/spec.md`
+
+## Files
+
+| Action | Path |
+|--------|------|
+| create | `package.json` |
+| create | `tsconfig.base.json` |
+| create | `.gitignore` |
+| create | `packages/shared/package.json` |
+| create | `packages/shared/src/types.ts` |
+| create | `apps/daemon/package.json` |
+| create | `apps/daemon/tsconfig.json` |
+| create | `apps/daemon/src/config.ts` |
+| create | `apps/daemon/src/auth.ts` |
+| create | `apps/daemon/src/app.ts` |
+| test | `apps/daemon/src/auth.test.ts` |
+| test | `apps/daemon/src/app.test.ts` |
+| create | `apps/daemon/src/opencode.ts` |
+| test | `apps/daemon/src/opencode.test.ts` |
+| create | `apps/daemon/src/event-hub.ts` |
+| create | `apps/daemon/src/session-monitor.ts` |
+| test | `apps/daemon/src/session-monitor.test.ts` |
+| create | `apps/daemon/src/room-store.ts` |
+| test | `apps/daemon/src/room-store.test.ts` |
+| create | `apps/daemon/src/room-projector.ts` |
+| test | `apps/daemon/src/room-projector.test.ts` |
+| create | `apps/daemon/src/coordinator.ts` |
+| test | `apps/daemon/src/coordinator.test.ts` |
+| modify | `apps/daemon/src/app.ts` |
+| modify | `apps/daemon/src/app.test.ts` |
+| create | `apps/daemon/src/http-auth.ts` |
+| test | `apps/daemon/src/http-api.test.ts` |
+| create | `apps/daemon/src/remote-mode.ts` |
+| create | `apps/daemon/src/index.ts` |
+| test | `apps/daemon/src/remote-mode.test.ts` |
+| test | `apps/daemon/src/entry.test.ts` |
+| create | `apps/web/package.json` |
+| create | `apps/web/tsconfig.json` |
+| create | `apps/web/vite.config.ts` |
+| create | `apps/web/index.html` |
+| create | `apps/web/src/main.tsx` |
+| create | `apps/web/src/App.tsx` |
+| create | `apps/web/src/api.ts` |
+| create | `apps/web/src/storage.ts` |
+| create | `apps/web/src/styles.css` |
+| test | `apps/web/src/api.test.ts` |
+| test | `apps/web/src/App.test.tsx` |
+| modify | `package.json` |
+| create | `apps/web/vitest.config.ts` |
+| create | `apps/web/src/components/SessionPicker.tsx` |
+| create | `apps/web/src/components/Composer.tsx` |
+| create | `apps/web/src/components/MessageList.tsx` |
+| create | `apps/web/src/components/PermissionCard.tsx` |
+| create | `apps/web/src/components/RoomScreen.tsx` |
+| modify | `apps/web/src/App.tsx` |
+| modify | `apps/web/src/styles.css` |
+| test | `apps/web/src/RoomScreen.test.tsx` |
+| create | `README.md` |
 
 ## Global Constraints
 
@@ -31,9 +93,9 @@
 - Permission asked for an unrelated session must show in room with that session badge and clear when `permission.replied` arrives (even if resolved in TUI).
 - SSE fetch auth: token must travel in `Authorization` header using fetch streaming (not browser `EventSource`), and missing/invalid token must be rejected on `/api/events`.
 
----
+## Steps
 
-### Task 1: Workspace, Shared Types, Auth + Pairing
+### T1 — Workspace, Shared Types, Auth + Pairing
 
 **Files:**
 - Create: `package.json`, `tsconfig.base.json`, `.gitignore`
@@ -140,7 +202,7 @@ Expected: PASS.
 
 ---
 
-### Task 2: OpenCode Adapter
+### T2 — OpenCode Adapter
 
 **Files:**
 - Create: `apps/daemon/src/opencode.ts`
@@ -205,7 +267,7 @@ Expected: PASS.
 
 ---
 
-### Task 3: Session Monitor + Event Hub
+### T3 — Session Monitor + Event Hub
 
 **Files:**
 - Create: `apps/daemon/src/event-hub.ts`, `apps/daemon/src/session-monitor.ts`
@@ -271,7 +333,7 @@ Expected: PASS.
 
 ---
 
-### Task 4: Room Store (SQLite)
+### T4 — Room Store (SQLite)
 
 **Files:**
 - Create: `apps/daemon/src/room-store.ts`
@@ -332,7 +394,7 @@ Expected: PASS.
 
 ---
 
-### Task 5: Room Projector (Event Correlation + Resync)
+### T5 — Room Projector (Event Correlation + Resync)
 
 **Files:**
 - Create: `apps/daemon/src/room-projector.ts`
@@ -408,7 +470,7 @@ Expected: PASS.
 
 ---
 
-### Task 6: Daemon Coordinator (Prompt Idempotency, Permission Reply, SSE Loop)
+### T6 — Daemon Coordinator (Prompt Idempotency, Permission Reply, SSE Loop)
 
 **Files:**
 - Create: `apps/daemon/src/coordinator.ts`
@@ -469,7 +531,7 @@ Expected: PASS.
 
 ---
 
-### Task 7: Full HTTP API + SSE + Static Serving
+### T7 — Full HTTP API + SSE + Static Serving
 
 **Files:**
 - Modify: `apps/daemon/src/app.ts` (replace Task 1 signature with `createApp(deps)`)
@@ -525,7 +587,7 @@ Expected: PASS.
 
 ---
 
-### Task 8: Remote Mode Controller + Daemon Entrypoint
+### T8 — Remote Mode Controller + Daemon Entrypoint
 
 **Files:**
 - Create: `apps/daemon/src/remote-mode.ts`, `apps/daemon/src/index.ts`
@@ -588,7 +650,7 @@ Expected: PASS.
 
 ---
 
-### Task 9: PWA Shell, API Client, Pairing, SSE Fetch Streaming
+### T9 — PWA Shell, API Client, Pairing, SSE Fetch Streaming
 
 **Files:**
 - Create: `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/vite.config.ts`, `apps/web/index.html`
@@ -661,7 +723,7 @@ Expected: tests PASS; `apps/web/dist/index.html` and `assets/` generated.
 
 ---
 
-### Task 10: Room UI — Session Picker, Composer, Timeline, Permissions
+### T10 — Room UI — Session Picker, Composer, Timeline, Permissions
 
 **Files:**
 - Create: `apps/web/src/components/SessionPicker.tsx`, `Composer.tsx`, `MessageList.tsx`, `PermissionCard.tsx`, `RoomScreen.tsx`
@@ -718,7 +780,7 @@ Expected: PASS and build succeeds.
 
 ---
 
-### Task 11: Operator README + Manual Smoke Checklist
+### T11 — Operator README + Manual Smoke Checklist
 
 **Files:**
 - Create: `README.md` (or append project section if exists)
@@ -751,3 +813,10 @@ Record results in `README.md` checklist.
 - [ ] **Step 4: Human commits**
 
 `git add README.md && git commit -m "docs: add hazel daemon and pwa runbook"`
+
+## Verification
+
+- Human runs `bun test apps/daemon/src` — all daemon tests PASS.
+- Human runs `bun run --cwd apps/web test` — all web tests PASS.
+- Human runs `bun run --cwd apps/web build` — `apps/web/dist/index.html` generated.
+- Human runs manual smoke checklist in `README.md` (T11).

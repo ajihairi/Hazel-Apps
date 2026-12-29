@@ -1,6 +1,10 @@
-# Hazel-Monitor Menu Bar App Implementation Plan
+---
+status: draft
+---
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+# Plan — HazelMonitor
+
+> **HOW.** Step-by-step implementation plan. Steps map one-to-one to `task.md` entries T1..Tn. Repo rule: agent writes code/tests/docs only; human runs commands and commits.
 
 **Goal:** Build the macOS SwiftUI menu bar app `Hazel-Monitor`: launch/supervise the Hazel daemon, show power source, toggle Remote Mode, toggle Prevent Sleep (screen lock allowed), show session monitor, and pair/open HazelChat.
 
@@ -8,8 +12,30 @@
 
 **Tech Stack:** Swift 6 / macOS 14+, SwiftUI `MenuBarExtra`, IOKit power source APIs, `ProcessInfo.beginActivity`, XCTest, swift build scripts.
 
-**Spec:** `docs/superpowers/specs/2026-12-29-hazel-apps-design.md`
-**Depends on:** `docs/superpowers/plans/2026-12-29-hazel-daemon-pwa.md` (daemon admin API, runtime file, admin token).
+**Spec:** `HazelMonitor/spec.md`
+
+## Files
+
+| Action | Path |
+|--------|------|
+| create | `apps/monitor/Package.swift` |
+| create | `apps/monitor/Sources/MonitorCore/DaemonClient.swift` |
+| create | `apps/monitor/Sources/MonitorCore/HazelPaths.swift` |
+| test | `apps/monitor/Tests/MonitorCoreTests/DaemonClientTests.swift` |
+| test | `apps/monitor/Tests/MonitorCoreTests/HazelPathsTests.swift` |
+| create | `apps/monitor/Sources/MonitorCore/DaemonProcessManager.swift` |
+| test | `apps/monitor/Tests/MonitorCoreTests/DaemonProcessManagerTests.swift` |
+| create | `apps/monitor/Sources/MonitorCore/PowerSource.swift` |
+| create | `apps/monitor/Sources/MonitorCore/SleepController.swift` |
+| test | `apps/monitor/Tests/MonitorCoreTests/PowerSourceTests.swift` |
+| test | `apps/monitor/Tests/MonitorCoreTests/SleepControllerTests.swift` |
+| create | `apps/monitor/Sources/MonitorCore/MenuViewModel.swift` |
+| test | `apps/monitor/Tests/MonitorCoreTests/MenuViewModelTests.swift` |
+| create | `apps/monitor/Sources/HazelMonitor/HazelMonitorApp.swift` |
+| create | `apps/monitor/Sources/HazelMonitor/MenuContentView.swift` |
+| create | `apps/monitor/Resources/Info.plist` |
+| create | `apps/monitor/scripts/build-app.sh` |
+| create | `apps/monitor/README.md` |
 
 ## Global Constraints
 
@@ -29,9 +55,9 @@
 - Prevent Sleep toggling repeatedly and app quit/deinit must call `beginActivity` once and `endActivity` exactly once.
 - Power source changes (plug/unplug) must update menu indicator without restart; missing/unknown raw power value maps to `.unknown`.
 
----
+## Steps
 
-### Task 1: Swift Package, Runtime Discovery, Daemon Admin Client
+### T1 — Swift Package, Runtime Discovery, Daemon Admin Client
 
 **Files:**
 - Create: `apps/monitor/Package.swift`, `apps/monitor/Sources/MonitorCore/DaemonClient.swift`, `apps/monitor/Sources/MonitorCore/HazelPaths.swift`
@@ -153,7 +179,7 @@ Expected: PASS.
 
 ---
 
-### Task 2: Daemon Process Manager
+### T2 — Daemon Process Manager
 
 **Files:**
 - Create: `apps/monitor/Sources/MonitorCore/DaemonProcessManager.swift`
@@ -239,7 +265,7 @@ Expected: PASS.
 
 ---
 
-### Task 3: Power Source Monitor + Sleep Controller
+### T3 — Power Source Monitor + Sleep Controller
 
 **Files:**
 - Create: `apps/monitor/Sources/MonitorCore/PowerSource.swift`, `SleepController.swift`
@@ -317,7 +343,7 @@ Expected: PASS.
 
 ---
 
-### Task 4: Menu View Model
+### T4 — Menu View Model
 
 **Files:**
 - Create: `apps/monitor/Sources/MonitorCore/MenuViewModel.swift`
@@ -397,7 +423,7 @@ Expected: PASS.
 
 ---
 
-### Task 5: SwiftUI MenuBarExtra App + Bundle Script + Manual Smoke
+### T5 — SwiftUI MenuBarExtra App + Bundle Script + Manual Smoke
 
 **Files:**
 - Create: `apps/monitor/Sources/HazelMonitor/HazelMonitorApp.swift`, `Sources/HazelMonitor/MenuContentView.swift`
@@ -450,3 +476,9 @@ Launch app and verify:
 - [ ] **Step 5: Human commits**
 
 `git add apps/monitor && git commit -m "feat: add hazel-monitor menu bar app"`
+
+## Verification
+
+- Human runs `swift test --package-path apps/monitor` — all MonitorCore tests PASS.
+- Human runs `bash apps/monitor/scripts/build-app.sh` — `apps/monitor/dist/Hazel-Monitor.app` exists; `plutil -lint` OK.
+- Human runs manual smoke checklist in T5 / `apps/monitor/README.md`.
