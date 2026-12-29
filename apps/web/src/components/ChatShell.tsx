@@ -333,63 +333,6 @@ export function ChatShell({
             </button>
           </div>
 
-          {settingsOpen && (
-            <>
-              <button
-                type="button"
-                className="settings-scrim"
-                aria-label="Close settings"
-                onClick={() => setSettingsOpen(false)}
-              />
-              <div className="settings-menu" role="menu">
-                <div className="settings-head">
-                  <span className="settings-title">Connection</span>
-                  <span className={`settings-state ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
-                    {demo ? 'Demo' : connected ? 'Live' : 'Reconnecting'}
-                  </span>
-                </div>
-                <div className="settings-row">
-                  <span className="settings-label">Daemon</span>
-                  <span className="settings-value" title={apiBase}>
-                    {demo ? 'Browser demo workspace' : apiBase || 'Same origin'}
-                  </span>
-                </div>
-                {!demo && (
-                  <div className="settings-row">
-                    <span className="settings-label">Device</span>
-                    <span className="settings-value">{getToken() ? 'Paired' : 'Not paired'}</span>
-                  </div>
-                )}
-                <div className="settings-divider" />
-                <button type="button" className="settings-action" onClick={reconnect}>
-                  <RefreshCw size={14} /> Reconnect stream
-                </button>
-                {demo ? (
-                  <button
-                    type="button"
-                    className="settings-action"
-                    onClick={() => {
-                      setSettingsOpen(false)
-                      onExitDemo()
-                    }}
-                  >
-                    <Unplug size={14} /> Exit demo
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="settings-action danger"
-                    onClick={() => {
-                      setSettingsOpen(false)
-                      onUnauthorized()
-                    }}
-                  >
-                    <Unplug size={14} /> Disconnect device
-                  </button>
-                )}
-              </div>
-            </>
-          )}
         </header>
 
         {error && (
@@ -415,6 +358,64 @@ export function ChatShell({
           <Composer api={api} selectedSession={selectedSession} onSend={sendMessage} />
         </div>
       </main>
+
+      {settingsOpen && (
+        <>
+          <button
+            type="button"
+            className="settings-scrim"
+            aria-label="Close settings"
+            onClick={() => setSettingsOpen(false)}
+          />
+          <div className="settings-menu" role="menu">
+            <div className="settings-head">
+              <span className="settings-title">Connection</span>
+              <span className={`settings-state ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
+                {demo ? 'Demo' : connected ? 'Live' : 'Reconnecting'}
+              </span>
+            </div>
+            <div className="settings-row">
+              <span className="settings-label">Daemon</span>
+              <span className="settings-value" title={apiBase}>
+                {demo ? 'Browser demo workspace' : apiBase || 'Same origin'}
+              </span>
+            </div>
+            {!demo && (
+              <div className="settings-row">
+                <span className="settings-label">Device</span>
+                <span className="settings-value">{getToken() ? 'Paired' : 'Not paired'}</span>
+              </div>
+            )}
+            <div className="settings-divider" />
+            <button type="button" className="settings-action" onClick={reconnect}>
+              <RefreshCw size={14} /> Reconnect stream
+            </button>
+            {demo ? (
+              <button
+                type="button"
+                className="settings-action"
+                onClick={() => {
+                  setSettingsOpen(false)
+                  onExitDemo()
+                }}
+              >
+                <Unplug size={14} /> Exit demo
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="settings-action danger"
+                onClick={() => {
+                  setSettingsOpen(false)
+                  onUnauthorized()
+                }}
+              >
+                <Unplug size={14} /> Disconnect device
+              </button>
+            )}
+          </div>
+        </>
+      )}
 
       {lightbox && (
         <MediaLightbox
