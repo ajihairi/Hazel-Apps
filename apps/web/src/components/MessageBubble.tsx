@@ -1,4 +1,12 @@
-import { AlertTriangle, Check, Loader2, RefreshCw, Terminal, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  Loader2,
+  RefreshCw,
+  Terminal,
+  X,
+} from 'lucide-react'
 import { formatClock } from '../lib/format'
 import type { Attachment, RoomMessage, SessionStatus } from '../types'
 import { AttachmentList } from './AttachmentView'
@@ -20,8 +28,12 @@ export function MessageBubble({
   const isAssistant = message.role === 'assistant'
   const attachments = message.attachments ?? []
   const parts = message.parts ?? []
-  const hasStructuredParts = isAssistant && parts.length > 0
+  const textParts = parts.filter((part): part is Extract<typeof part, { kind: 'text' }> => part.kind === 'text')
+  const activityParts = parts.filter((part): part is Extract<typeof part, { kind: 'tool' }> => part.kind === 'tool')
+  const hasStructuredText = isAssistant && textParts.length > 0
   const text = message.text?.trim() ?? ''
+  const runningTools = activityParts.filter((part) => part.state === 'running').length
+  const failedTools = activityParts.filter((part) => part.state === 'failed').length
 
   return (
     <article className={`message-row ${isAssistant ? 'assistant' : 'user'} ${message.status}`}>
@@ -47,17 +59,45 @@ export function MessageBubble({
 
         {isAssistant ? (
           <div className={`assistant-card ${message.status === 'running' ? 'streaming' : ''}`}>
-            {hasStructuredParts ? (
-              <div className="assistant-parts">
-                {parts.map((part) => {
-                  if (part.kind === 'text') {
-                    return (
-                      <p key={part.id} className="assistant-text">
-                        {part.text}
-                      </p>
-                    )
-                  }
-                  return (
+            <div className="assistant-parts">
+              {hasStructuredText ? (
+                textParts.map((part) => (
+                  <p key={part.id} className="assistant-text">
+                    {part.text}
+                  </p>
+                ))
+              ) : text ? (
+                <p className="assistant-text">{text}</p>
+              ) : message.status === 'running' ? (
+                <div className="typing-indicator" aria-label="Assistant is working">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              ) : null}
+              {message.status === 'running' && hasStructuredText && (
+                <span className="stream-cursor" aria-label="Assistant is working" />
+              )}
+            </div>
+            {attachments.length > 0 && (
+              <AttachmentList attachments={attachments} onOpenMedia={onOpenMedia} />
+            )}
+            {activityParts.length > 0 && (
+              <details className="tool-footer">
+                <summary>
+                  <ChevronRight size={12} className="tool-footer-chevron" />
+                  {runningTools > 0 && <Loader2 size={11} className="spin" />}
+                  {failedTools > 0 && <AlertTriangle size={11} />}
+                  <span>
+                    {runningTools > 0
+                      ? `Working · ${activityParts.length} step${activityParts.length === 1 ? '' : 's'}`
+                      : failedTools > 0
+                        ? `${activityParts.length} step${activityParts.length === 1 ? '' : 's'} · ${failedTools} failed`
+                        : `${activityParts.length} step${activityParts.length === 1 ? '' : 's'}`}
+                  </span>
+                </summary>
+                <div className="tool-footer-body">
+                  {activityParts.map((part) => (
                     <div key={part.id} className={`tool-activity ${part.state}`}>
                       <span className="tool-icon">
                         {part.state === 'running' ? (
@@ -72,22 +112,9 @@ export function MessageBubble({
                       <span className="tool-name">{part.label || part.name}</span>
                       <span className="tool-state">{part.state}</span>
                     </div>
-                  )
-                })}
-                {message.status === 'running' && (
-                  <span className="stream-cursor" aria-label="Assistant is working" />
-                )}
-              </div>
-            ) : (
-              <div className="typing-indicator" aria-label="Assistant is working">
-                <span />
-                <span />
-                <span />
-              </div>
-            )}
-            {!hasStructuredParts && text && <p className="assistant-text">{text}</p>}
-            {attachments.length > 0 && (
-              <AttachmentList attachments={attachments} onOpenMedia={onOpenMedia} />
+                  ))}
+                </div>
+              </details>
             )}
           </div>
         ) : (
