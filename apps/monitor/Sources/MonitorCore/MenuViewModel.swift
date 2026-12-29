@@ -11,6 +11,7 @@ public final class MenuViewModel: ObservableObject {
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var pairing: PairingCodeResponse?
     @Published public private(set) var daemonPort: Int?
+    @Published public private(set) var isUpdatingRemoteMode: Bool
 
     private let clientProvider: () -> (any DaemonClientProtocol)?
     private let daemonManager: (any DaemonManaging)?
@@ -36,6 +37,7 @@ public final class MenuViewModel: ObservableObject {
         self.errorMessage = nil
         self.pairing = nil
         self.daemonPort = nil
+        self.isUpdatingRemoteMode = false
         self.clientProvider = clientProvider
         self.daemonManager = daemonManager
         self.power = power
@@ -65,7 +67,9 @@ public final class MenuViewModel: ObservableObject {
         }
         do {
             let status = try await client.status()
-            remoteMode = status.remoteMode
+            if !isUpdatingRemoteMode {
+                remoteMode = status.remoteMode
+            }
             opencodeConnected = status.opencodeConnected
             daemonPort = status.port
             remoteURL = status.remoteURL
@@ -77,14 +81,29 @@ public final class MenuViewModel: ObservableObject {
     }
 
     public func toggleRemoteMode() async {
+        await setRemoteMode(!remoteMode)
+    }
+
+    public func setRemoteMode(_ enabled: Bool) async {
+        guard !isUpdatingRemoteMode else { return }
         guard let client = clientProvider() else {
             errorMessage = "Daemon is not running"
             return
         }
+        let previous = remoteMode
+        remoteMode = enabled
+        isUpdatingRemoteMode = true
+        defer { isUpdatingRemoteMode = false }
         do {
-            let enabled = try await client.setRemoteMode(!remoteMode)
-            remoteMode = enabled
+            let result = try await client.setRemoteMode(enabled)
+            remoteMode = result
             errorMessage = nil
+        } catch {
+            remoteMode = previous
+            errorMessage = error.localizedDescription
+            return
+        }
+        do {
             sessions = try await client.sessions()
         } catch {
             errorMessage = error.localizedDescription

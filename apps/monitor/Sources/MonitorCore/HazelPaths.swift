@@ -1,4 +1,10 @@
+import Darwin
 import Foundation
+
+public func processIsAlive(pid: Int) -> Bool {
+    guard pid > 0 else { return false }
+    return kill(pid_t(pid), 0) == 0 || errno == EPERM
+}
 
 public struct HazelRuntime: Codable, Equatable, Sendable {
     public var pid: Int

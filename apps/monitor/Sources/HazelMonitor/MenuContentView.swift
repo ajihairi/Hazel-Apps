@@ -16,6 +16,7 @@ struct MenuContentView: View {
             powerRow
             Divider()
             Toggle("Remote Mode", isOn: remoteModeBinding)
+                .disabled(model.isUpdatingRemoteMode)
             Toggle("Prevent Sleep", isOn: preventSleepBinding)
             Divider()
             sessionsSection
@@ -24,12 +25,6 @@ struct MenuContentView: View {
         }
         .padding(12)
         .frame(width: 320)
-        .task {
-            while !Task.isCancelled {
-                await model.refresh()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-            }
-        }
         .sheet(isPresented: pairingPresented) {
             if let pairing = model.pairing {
                 PairingView(pairing: pairing) {
@@ -42,7 +37,7 @@ struct MenuContentView: View {
     private var remoteModeBinding: Binding<Bool> {
         Binding(
             get: { model.remoteMode },
-            set: { _ in Task { await model.toggleRemoteMode() } }
+            set: { enabled in Task { await model.setRemoteMode(enabled) } }
         )
     }
 
@@ -227,8 +222,7 @@ private struct SessionRow: View {
     }
 
     private var relativeTime: String {
-        Date(timeIntervalSince1970: TimeInterval(session.updatedAt))
-            .formatted(.relative(presentation: .named))
+        session.updatedDate.formatted(.relative(presentation: .named))
     }
 }
 
@@ -271,8 +265,7 @@ private struct PairingView: View {
     }
 
     private var expiryText: String {
-        // Daemon returns expiresAt as epoch milliseconds.
-        Date(timeIntervalSince1970: TimeInterval(pairing.expiresAt) / 1000)
+        EpochTime.date(milliseconds: pairing.expiresAt)
             .formatted(date: .omitted, time: .shortened)
     }
 

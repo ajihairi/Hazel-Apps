@@ -29,6 +29,7 @@ final class FakeDaemonClient: DaemonClientProtocol, @unchecked Sendable {
     var statusCalls = 0
     var sessionsCalls = 0
     var setRemoteModeCalls: [Bool] = []
+    var setRemoteModeHandler: ((Bool) async throws -> Bool)?
     var createPairingCodeCalls = 0
     var revokeCalls = 0
 
@@ -44,6 +45,9 @@ final class FakeDaemonClient: DaemonClientProtocol, @unchecked Sendable {
 
     func setRemoteMode(_ enabled: Bool) async throws -> Bool {
         setRemoteModeCalls.append(enabled)
+        if let setRemoteModeHandler {
+            return try await setRemoteModeHandler(enabled)
+        }
         if let setRemoteModeResult {
             return try setRemoteModeResult.get()
         }
@@ -64,6 +68,7 @@ final class FakeDaemonClient: DaemonClientProtocol, @unchecked Sendable {
 }
 
 final class FakeDaemonManager: DaemonManaging, @unchecked Sendable {
+    var isRunning: Bool = true
     var startCalls = 0
     var restartCalls = 0
     var stopCalls = 0
@@ -87,6 +92,34 @@ final class FakeDaemonManager: DaemonManaging, @unchecked Sendable {
     func stop() { stopCalls += 1 }
 
     func currentRuntime() -> HazelRuntime? { nil }
+}
+
+private final class TestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                if opened {
+                    continuation.resume()
+                } else {
+                    self.continuation = continuation
+                }
+            }
+        }
+    }
+
+    func open() {
+        let pending = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            opened = true
+            let current = continuation
+            continuation = nil
+            return current
+        }
+        pending?.resume()
+    }
 }
 
 @MainActor
@@ -405,6 +438,58 @@ final class MenuViewModelTests: XCTestCase {
         client.revokeError = makeError("revoke failed")
         await model.revokeDevices()
         XCTAssertEqual(model.errorMessage, "revoke failed")
+    }
+
+    func testSetRemoteModeUsesRequestedValueAndGuardsInFlight() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let gate = TestGate()
+        client.setRemoteModeHandler = { enabled in
+            await gate.wait()
+            return enabled
+        }
+        let model = makeModel(client: client)
+        await model.start()
+
+        let first = Task { await model.setRemoteMode(true) }
+        for _ in 0..<100 where !model.isUpdatingRemoteMode {
+            await Task.yield()
+        }
+        XCTAssertTrue(model.isUpdatingRemoteMode)
+        XCTAssertTrue(model.remoteMode)
+
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        await model.refresh()
+        XCTAssertTrue(model.remoteMode)
+
+        await model.setRemoteMode(false)
+        XCTAssertEqual(client.setRemoteModeCalls, [true])
+
+        gate.open()
+        await first.value
+        XCTAssertTrue(model.remoteMode)
+        XCTAssertFalse(model.isUpdatingRemoteMode)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testSetRemoteModeFailureRevertsToPreviousValue() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+        client.setRemoteModeResult = .failure(makeError("remote toggle failed"))
+
+        await model.setRemoteMode(false)
+
+        XCTAssertTrue(model.remoteMode)
+        XCTAssertEqual(model.errorMessage, "remote toggle failed")
+        XCTAssertFalse(model.isUpdatingRemoteMode)
     }
 
     func testRestartDaemonRefreshesNewPortAndSessions() async {

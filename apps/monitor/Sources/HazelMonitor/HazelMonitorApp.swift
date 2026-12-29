@@ -30,7 +30,10 @@ private struct MenuBarLabel: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: MenuViewModel
     private let daemonManager: DaemonProcessManager
+    private let supervisor: DaemonSupervisor
     private let sleepController: SleepController
+    private var supervisionTask: Task<Void, Never>?
+    private var refreshTask: Task<Void, Never>?
 
     override init() {
         let paths = HazelPaths()
@@ -40,9 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ?? URL(fileURLWithPath: NSHomeDirectory())
                 .appendingPathComponent("works/inari.id/Hazel-Apps/apps/daemon/src/index.ts").path
         let daemonManager = DaemonProcessManager(paths: paths, entryPath: entryPath)
+        let supervisor = DaemonSupervisor(manager: daemonManager)
 
         self.sleepController = sleepController
         self.daemonManager = daemonManager
+        self.supervisor = supervisor
         self.model = MenuViewModel(
             clientProvider: {
                 guard let runtime = try? paths.readRuntime(),
@@ -64,18 +69,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = NSApp.setActivationPolicy(.accessory)
-        Task {
+        let model = self.model
+        let supervisor = self.supervisor
+        supervisionTask = Task {
             await model.start()
+            await supervisor.run()
+        }
+        refreshTask = Task {
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 3_000_000_000)
+                } catch {
+                    return
+                }
+                await model.refresh()
+            }
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        supervisionTask?.cancel()
+        refreshTask?.cancel()
         daemonManager.stop()
         sleepController.release()
     }
-}
-
-private func processIsAlive(pid: Int) -> Bool {
-    guard pid > 0 else { return false }
-    return kill(pid_t(pid), 0) == 0 || errno == EPERM
 }

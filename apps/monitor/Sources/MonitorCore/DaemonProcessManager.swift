@@ -46,6 +46,7 @@ private final class ProcessChild: ChildProcess, @unchecked Sendable {
 }
 
 public protocol DaemonManaging: Sendable {
+    var isRunning: Bool { get }
     func start() async throws -> HazelRuntime
     func restart() async throws -> HazelRuntime
     func stop()
@@ -131,6 +132,16 @@ public final class DaemonProcessManager: DaemonManaging, @unchecked Sendable {
 
     public func currentRuntime() -> HazelRuntime? {
         try? paths.readRuntime()
+    }
+
+    public var isRunning: Bool {
+        if let child = stateLock.withLock({ child }), child.isRunning {
+            return true
+        }
+        if let runtime = try? paths.readRuntime(), processIsAlive(pid: runtime.pid) {
+            return true
+        }
+        return false
     }
 
     private func startLocked() async throws -> HazelRuntime {

@@ -14,6 +14,13 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     }
 }
 
+public enum EpochTime {
+    /// Daemon timestamps (`SessionSummary.updatedAt`, `PairingCodeResponse.expiresAt`) are epoch milliseconds.
+    public static func date(milliseconds: Int) -> Date {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
+}
+
 public struct SessionSummary: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
@@ -21,6 +28,10 @@ public struct SessionSummary: Codable, Equatable, Identifiable, Sendable {
     public var status: String // "running" | "idle" | "needs_permission" | "unknown"
     public var updatedAt: Int
     public var lastActivity: String?
+
+    public var updatedDate: Date {
+        EpochTime.date(milliseconds: updatedAt)
+    }
 
     public init(id: String, title: String, directory: String, status: String, updatedAt: Int, lastActivity: String?) {
         self.id = id
