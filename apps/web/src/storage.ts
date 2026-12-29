@@ -1,6 +1,7 @@
 const TOKEN_KEY = 'hazel.deviceToken'
 const API_BASE_KEY = 'hazel.apiBase'
 const LAST_SESSION_KEY = 'hazel.lastSessionId'
+const DEFAULT_API_BASE = 'https://hamzhyas-macbook-pro.tail830124.ts.net'
 
 function safeGet(key: string): string | null {
   try {
@@ -28,7 +29,7 @@ export function setToken(token: string | null) {
 }
 
 export function getStoredApiBase(): string {
-  return safeGet(API_BASE_KEY) ?? import.meta.env.VITE_HAZEL_API_URL ?? ''
+  return safeGet(API_BASE_KEY) ?? (import.meta.env.VITE_HAZEL_API_URL || DEFAULT_API_BASE)
 }
 
 export function setStoredApiBase(base: string) {
