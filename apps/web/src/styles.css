@@ -803,7 +803,7 @@ video {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: calc(58px + env(safe-area-inset-top, 0px));
+  height: calc(78px + env(safe-area-inset-top, 0px));
   flex: none;
   display: flex;
   align-items: center;
@@ -979,7 +979,7 @@ video {
 
 .settings-menu {
   position: absolute;
-  top: 52px;
+  top: 72px;
   right: 12px;
   z-index: 60;
   width: 300px;
@@ -2203,7 +2203,7 @@ video {
 
   .chat-topbar {
     padding: env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
-    height: calc(54px + env(safe-area-inset-top, 0px));
+    height: calc(74px + env(safe-area-inset-top, 0px));
   }
 
   .topbar-meta {
@@ -2213,7 +2213,7 @@ video {
   .settings-menu {
     right: 8px;
     width: min(calc(100vw - 16px), 300px);
-    top: calc(50px + env(safe-area-inset-top, 0px));
+    top: calc(70px + env(safe-area-inset-top, 0px));
   }
 
   .topbar-connection {
