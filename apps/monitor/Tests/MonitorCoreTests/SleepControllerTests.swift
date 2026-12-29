@@ -113,4 +113,19 @@ final class SleepControllerTests: XCTestCase {
         XCTAssertEqual(manager.begins, 0)
         XCTAssertEqual(manager.ends, 0)
     }
+
+    func testReleaseEndsActivityOnceWithoutClearingSavedPreference() {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: "preventSleep")
+        let manager = FakeSleepManager()
+        let controller = SleepController(manager: manager, defaults: defaults)
+        XCTAssertTrue(controller.isEnabled)
+
+        controller.release()
+        controller.release()
+
+        XCTAssertFalse(controller.isEnabled)
+        XCTAssertEqual(manager.ends, 1)
+        XCTAssertTrue(defaults.bool(forKey: "preventSleep"))
+    }
 }

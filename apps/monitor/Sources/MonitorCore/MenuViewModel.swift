@@ -141,6 +141,20 @@ public final class MenuViewModel: ObservableObject {
         openURL(url)
     }
 
+    public func restartDaemon() async {
+        guard let daemonManager else {
+            errorMessage = "Daemon manager unavailable"
+            return
+        }
+        do {
+            _ = try await daemonManager.restart()
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        await refresh()
+    }
+
     public func clearPairing() {
         pairing = nil
     }

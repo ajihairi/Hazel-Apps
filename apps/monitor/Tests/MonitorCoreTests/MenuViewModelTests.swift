@@ -65,7 +65,11 @@ final class FakeDaemonClient: DaemonClientProtocol, @unchecked Sendable {
 
 final class FakeDaemonManager: DaemonManaging, @unchecked Sendable {
     var startCalls = 0
+    var restartCalls = 0
+    var stopCalls = 0
+    var restartError: Error?
     var onStart: (() -> HazelRuntime)?
+    var onRestart: (() -> HazelRuntime)?
 
     func start() async throws -> HazelRuntime {
         startCalls += 1
@@ -73,10 +77,14 @@ final class FakeDaemonManager: DaemonManaging, @unchecked Sendable {
     }
 
     func restart() async throws -> HazelRuntime {
-        HazelRuntime(pid: 42, port: 4788, startedAt: 1)
+        restartCalls += 1
+        if let restartError {
+            throw restartError
+        }
+        return onRestart?() ?? HazelRuntime(pid: 42, port: 4788, startedAt: 1)
     }
 
-    func stop() {}
+    func stop() { stopCalls += 1 }
 
     func currentRuntime() -> HazelRuntime? { nil }
 }
@@ -397,6 +405,83 @@ final class MenuViewModelTests: XCTestCase {
         client.revokeError = makeError("revoke failed")
         await model.revokeDevices()
         XCTAssertEqual(model.errorMessage, "revoke failed")
+    }
+
+    func testRestartDaemonRefreshesNewPortAndSessions() async {
+        let first = FakeDaemonClient()
+        first.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        first.sessionsResult = .success([
+            SessionSummary(id: "s1", title: "Old", directory: "/tmp/old", status: "idle", updatedAt: 1700000000, lastActivity: nil)
+        ])
+        let second = FakeDaemonClient()
+        second.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 5002, remoteURL: nil)
+        )
+        let fresh = SessionSummary(id: "s2", title: "Fresh", directory: "/tmp/new", status: "running", updatedAt: 1700000010, lastActivity: nil)
+        second.sessionsResult = .success([fresh])
+        var box: FakeDaemonClient? = first
+        let manager = FakeDaemonManager()
+        manager.onRestart = {
+            box = second
+            return HazelRuntime(pid: 43, port: 5002, startedAt: 2)
+        }
+        let model = MenuViewModel(
+            clientProvider: { box },
+            daemonManager: manager,
+            paths: HazelPaths(configDir: URL(fileURLWithPath: NSTemporaryDirectory())),
+            power: FakePowerProvider(),
+            sleep: makeSleepController().0,
+            openURL: { _ in }
+        )
+        await model.start()
+        XCTAssertEqual(model.daemonPort, 4788)
+
+        await model.restartDaemon()
+
+        XCTAssertEqual(manager.restartCalls, 1)
+        XCTAssertEqual(model.daemonPort, 5002)
+        XCTAssertEqual(model.sessions, [fresh])
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testRestartDaemonFailureSetsError() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let manager = FakeDaemonManager()
+        manager.restartError = makeError("daemon restart failed")
+        let model = MenuViewModel(
+            clientProvider: { client },
+            daemonManager: manager,
+            paths: HazelPaths(configDir: URL(fileURLWithPath: NSTemporaryDirectory())),
+            power: FakePowerProvider(),
+            sleep: makeSleepController().0,
+            openURL: { _ in }
+        )
+        await model.start()
+        let statusCallsBefore = client.statusCalls
+
+        await model.restartDaemon()
+
+        XCTAssertEqual(model.errorMessage, "daemon restart failed")
+        XCTAssertEqual(model.daemonPort, 4788)
+        XCTAssertEqual(client.statusCalls, statusCallsBefore)
+    }
+
+    func testRestartDaemonWithoutManagerSetsError() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+
+        await model.restartDaemon()
+
+        XCTAssertEqual(model.errorMessage, "Daemon manager unavailable")
     }
 
     func testClearPairingAndDismissError() async {

@@ -51,6 +51,13 @@ public final class SleepController: ObservableObject {
         }
     }
 
+    public func release() {
+        guard let token = activityToken else { return }
+        manager.endActivity(token)
+        activityToken = nil
+        isEnabled = false
+    }
+
     deinit {
         if let token = activityToken {
             manager.endActivity(token)
