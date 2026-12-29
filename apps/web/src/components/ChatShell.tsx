@@ -198,6 +198,20 @@ export function ChatShell({
     [messages, selectedId, viewMode],
   )
 
+  const orderedSessions = useMemo(() => {
+    const latestBySession = new Map<string, number>()
+    for (const message of messages) {
+      const previous = latestBySession.get(message.sessionId) ?? 0
+      if (message.createdAt > previous) latestBySession.set(message.sessionId, message.createdAt)
+    }
+    return [...sessions].sort((a, b) => {
+      const aLast = Math.max(a.updatedAt, latestBySession.get(a.id) ?? 0)
+      const bLast = Math.max(b.updatedAt, latestBySession.get(b.id) ?? 0)
+      if (aLast !== bLast) return bLast - aLast
+      return a.title.localeCompare(b.title)
+    })
+  }, [messages, sessions])
+
   const topbarStatus = useMemo(() => {
     if (viewMode !== 'all') return selectedSession?.status ?? 'unknown'
     if (sessions.some((session) => session.status === 'running')) return 'running'
@@ -312,7 +326,7 @@ export function ChatShell({
   return (
     <div className="chat-shell">
       <Sidebar
-        sessions={sessions}
+        sessions={orderedSessions}
         selectedId={selectedId}
         viewMode={viewMode}
         connected={connected}

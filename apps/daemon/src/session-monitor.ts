@@ -268,8 +268,9 @@ export class SessionMonitor {
       this.emitSessions();
       return;
     }
-    if (existing.status !== status) {
-      this.sessions.set(sessionId, { ...existing, status });
+    const updatedAt = Math.max(existing.updatedAt, Date.now());
+    if (existing.status !== status || existing.updatedAt !== updatedAt) {
+      this.sessions.set(sessionId, { ...existing, status, updatedAt });
     }
     this.emitSessions();
   }
