@@ -23,7 +23,7 @@ struct MenuContentView: View {
             }
             .padding(16)
         }
-        .frame(width: 440)
+        .frame(width: 460)
         .preferredColorScheme(.dark)
         .sheet(isPresented: pairingPresented) {
             if let pairing = model.pairing {
@@ -342,7 +342,7 @@ struct MenuContentView: View {
             Rectangle()
                 .fill(Color.white.opacity(0.06))
                 .frame(height: 1)
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 Button("Launch Dashboard") {
                     model.openChat()
                 }
@@ -355,7 +355,7 @@ struct MenuContentView: View {
                     Task { await model.restartDaemon() }
                 }
                 .buttonStyle(GlassActionButtonStyle())
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
                 Button("Quit") {
                     NSApplication.shared.terminate(nil)
                 }
