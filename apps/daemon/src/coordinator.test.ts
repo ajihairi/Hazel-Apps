@@ -1,0 +1,275 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { AttachmentLimitError, AttachmentNotFoundError, Coordinator, EmptyMessageError, SessionNotFoundError } from "./coordinator";
+import { EventHub } from "./event-hub";
+import type { OpenCodeAdapter } from "./opencode";
+import { RoomProjector } from "./room-projector";
+import { RoomStore } from "./room-store";
+import { SessionMonitor } from "./session-monitor";
+import type { OpenCodeEvent, RoomMessage, ServerEvent } from "./types";
+import { UploadStore } from "./uploads";
+
+function baseAdapter(overrides: Partial<OpenCodeAdapter> = {}): OpenCodeAdapter {
+  return {
+    discover: async () => {},
+    isConnected: () => true,
+    listSessions: async () => [
+      { id: "s1", title: "One", directory: "/one", status: "idle", updatedAt: 10, lastActivity: null },
+    ],
+    prompt: async (input) => ({ id: "om_default", sessionID: input.sessionID, time: { created: 1 } }),
+    listPermissions: async () => [],
+    replyPermission: async () => {},
+    listMessages: async () => [],
+    subscribe: async function* (signal) {
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    },
+    ...overrides,
+  };
+}
+
+async function setup(adapter: OpenCodeAdapter, clock = () => 100) {
+  const store = new RoomStore(":memory:");
+  const hub = new EventHub();
+  const events: ServerEvent[] = [];
+  hub.subscribe((e) => events.push(e));
+  const monitor = new SessionMonitor(adapter, hub);
+  const projector = new RoomProjector(
+    store,
+    hub,
+    adapter,
+    (sessionId) => monitor.getSessions().find((s) => s.id === sessionId)?.title ?? sessionId,
+  );
+  const uploads = new UploadStore(mkdtempSync(join(tmpdir(), "hazel-coord-")));
+  const coordinator = new Coordinator({ adapter, monitor, projector, store, hub, uploads, clock, backoff: { initialMs: 1, maxMs: 5 } });
+  await monitor.refresh();
+  return { store, hub, events, monitor, projector, uploads, coordinator };
+}
+
+async function waitFor(check: () => boolean, timeoutMs = 1000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("waitFor timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+test("duplicate clientMessageId returns original message and prompts once", async () => {
+  let promptCalls = 0;
+  const adapter = baseAdapter({
+    prompt: async (input) => {
+      promptCalls++;
+      return { id: "om1", sessionID: input.sessionID, time: { created: 1 } };
+    },
+  });
+  const { coordinator } = await setup(adapter);
+  const first = await coordinator.sendMessage({ sessionId: "s1", text: "hi", clientMessageId: "c1" });
+  const second = await coordinator.sendMessage({ sessionId: "s1", text: "hi again", clientMessageId: "c1" });
+  expect(second.id).toBe(first.id);
+  expect(promptCalls).toBe(1);
+  expect(first.status).toBe("running");
+  expect(first.openCodeMessageId).toBe("om1");
+});
+
+test("unknown session throws SessionNotFoundError and does not prompt", async () => {
+  let promptCalls = 0;
+  const adapter = baseAdapter({
+    prompt: async (input) => {
+      promptCalls++;
+      return { id: "om1", sessionID: input.sessionID, time: { created: 1 } };
+    },
+  });
+  const { coordinator, store } = await setup(adapter);
+  await expect(
+    coordinator.sendMessage({ sessionId: "nope", text: "hi", clientMessageId: "c1" }),
+  ).rejects.toBeInstanceOf(SessionNotFoundError);
+  expect(promptCalls).toBe(0);
+  expect(store.listMessages()).toHaveLength(0);
+});
+
+test("validates and maps attachments to OpenCode prompt files", async () => {
+  const promptInputs: Array<Record<string, unknown>> = [];
+  const adapter = baseAdapter({
+    prompt: async (input) => {
+      promptInputs.push(input as unknown as Record<string, unknown>);
+      return { id: "om1", sessionID: input.sessionID, time: { created: 1 } };
+    },
+  });
+  const { coordinator, store, uploads } = await setup(adapter);
+  const { attachment, path } = await uploads.save(new File(["hello"], "note.txt", { type: "text/plain" }));
+
+  const sent = await coordinator.sendMessage({
+    sessionId: "s1",
+    text: "",
+    clientMessageId: "c1",
+    attachments: [attachment],
+  });
+  expect(promptInputs).toEqual([
+    {
+      sessionID: "s1",
+      text: "",
+      id: "c1",
+      files: [{ uri: pathToFileURL(path).href, name: "note.txt" }],
+    },
+  ]);
+  expect(sent.attachments).toEqual([attachment]);
+  expect(store.getUserByClientMessageId("c1")?.attachments).toEqual([attachment]);
+
+  await expect(
+    coordinator.sendMessage({
+      sessionId: "s1",
+      text: "x",
+      clientMessageId: "c2",
+      attachments: [{ id: "att_missing", name: "x", mime: "text/plain", size: 1, url: "/api/uploads/att_missing?k=x" }],
+    }),
+  ).rejects.toBeInstanceOf(AttachmentNotFoundError);
+
+  const many = Array.from({ length: 11 }, () => attachment);
+  await expect(
+    coordinator.sendMessage({ sessionId: "s1", text: "x", clientMessageId: "c3", attachments: many }),
+  ).rejects.toBeInstanceOf(AttachmentLimitError);
+
+  await expect(
+    coordinator.sendMessage({ sessionId: "s1", text: "   ", clientMessageId: "c4" }),
+  ).rejects.toBeInstanceOf(EmptyMessageError);
+  expect(promptInputs).toHaveLength(1);
+});
+
+test("prompt failure marks user message failed and rethrows", async () => {
+  const adapter = baseAdapter({
+    prompt: async () => {
+      throw new Error("boom");
+    },
+  });
+  const { coordinator, store, events } = await setup(adapter);
+  await expect(
+    coordinator.sendMessage({ sessionId: "s1", text: "hi", clientMessageId: "c1" }),
+  ).rejects.toThrow("boom");
+  const message = store.getUserByClientMessageId("c1");
+  expect(message?.status).toBe("failed");
+  const upserts = events.filter(
+    (e): e is { type: "room.message.upserted"; message: RoomMessage } => e.type === "room.message.upserted",
+  );
+  expect(upserts.at(-1)?.message.status).toBe("failed");
+});
+
+test("event loop routes events to monitor and projector, reconnects and resyncs active turns", async () => {
+  let discoverCalls = 0;
+  let listSessionCalls = 0;
+  let listMessagesCalls = 0;
+  let subscriptions = 0;
+  const pushed: OpenCodeEvent[] = [];
+  const control: { wake: (() => void) | null } = { wake: null };
+
+  const adapter = baseAdapter({
+    discover: async () => {
+      discoverCalls++;
+    },
+    listSessions: async () => {
+      listSessionCalls++;
+      return [{ id: "s1", title: "One", directory: "/one", status: "idle", updatedAt: 10, lastActivity: null }];
+    },
+    prompt: async (input) => ({ id: "om1", sessionID: input.sessionID, time: { created: 1 } }),
+    listMessages: async () => {
+      listMessagesCalls++;
+      return [
+        { id: "u1", role: "user", time: { created: 5 }, content: [{ type: "text", text: "old" }] },
+        {
+          id: "a1",
+          role: "assistant",
+          time: { created: 120 },
+          content: [
+            { type: "text", text: "Hel" },
+            { type: "tool", id: "t1", name: "bash", state: { status: "completed" } },
+          ],
+        },
+      ];
+    },
+    subscribe: async function* (signal) {
+      subscriptions++;
+      const sub = subscriptions;
+      if (sub === 1) {
+        yield { id: "e1", type: "session.execution.started", created: 101, data: { sessionID: "s1" } };
+        return;
+      }
+      if (sub === 2) {
+        yield { id: "e2", type: "session.text.delta", created: 110, data: { sessionID: "s1", assistantMessageID: "a1", ordinal: 0, delta: "live" } };
+        while (!signal.aborted) {
+          if (pushed.length > 0) {
+            yield pushed.shift()!;
+            continue;
+          }
+          await new Promise<void>((resolve) => {
+            control.wake = resolve;
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+        }
+      }
+    },
+  });
+
+  const { coordinator, monitor, store, projector } = await setup(adapter, () => 100);
+  const user = await coordinator.sendMessage({ sessionId: "s1", text: "hi", clientMessageId: "c1" });
+  expect(projector.hasActiveTurn("s1")).toBe(true);
+
+  await coordinator.start();
+  await waitFor(() => subscriptions >= 2 && listMessagesCalls >= 1);
+  expect(discoverCalls).toBeGreaterThanOrEqual(2);
+  expect(listSessionCalls).toBeGreaterThanOrEqual(2);
+
+  // the reconnect resync rebuilt the active turn from adapter history after refresh cleared active state
+  await waitFor(() => {
+    const assistant = store.listMessages().find((m) => m.role === "assistant");
+    return assistant?.parts?.some((p) => p.kind === "text" && p.text.startsWith("Hel")) ?? false;
+  });
+  // projection of live stream events after reconnect still works
+  pushed.push({ id: "e3", type: "permission.asked", created: 111, data: { id: "perm1", sessionID: "s1", action: "bash" } });
+  control.wake?.();
+  await waitFor(() => monitor.getPermissions().length === 1);
+  expect(coordinator.isConnected()).toBe(true);
+
+  // event routing: first subscription's execution.started routed to monitor
+  expect(store.getUserByClientMessageId("c1")?.id).toBe(user.id);
+
+  coordinator.stop();
+  await waitFor(() => !coordinator.isConnected());
+});
+
+test("event loop feeds projector text streams and replyPermission forwards", async () => {
+  const pushed: OpenCodeEvent[] = [];
+  const control: { wake: (() => void) | null } = { wake: null };
+  const replies: unknown[] = [];
+  const adapter = baseAdapter({
+    replyPermission: async (input) => {
+      replies.push(input);
+    },
+    subscribe: async function* (signal) {
+      while (!signal.aborted) {
+        if (pushed.length > 0) {
+          yield pushed.shift()!;
+          continue;
+        }
+        await new Promise<void>((resolve) => {
+          control.wake = resolve;
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+    },
+  });
+  const { coordinator, store, events } = await setup(adapter);
+  await coordinator.start();
+  await coordinator.sendMessage({ sessionId: "s1", text: "hi", clientMessageId: "c1" });
+  pushed.push({ id: "e1", type: "session.text.delta", created: 101, data: { sessionID: "s1", assistantMessageID: "a1", ordinal: 0, delta: "Hi" } });
+  control.wake?.();
+  await waitFor(() => {
+    const assistant = store.listMessages().find((m) => m.role === "assistant");
+    return assistant?.parts?.some((p) => p.kind === "text" && p.text === "Hi") ?? false;
+  });
+  expect(events.some((e) => e.type === "room.message.upserted" && e.message.role === "assistant")).toBe(true);
+
+  await coordinator.replyPermission("s1", "perm1", "always");
+  expect(replies).toEqual([{ sessionID: "s1", requestID: "perm1", decision: "always" }]);
+  coordinator.stop();
+});

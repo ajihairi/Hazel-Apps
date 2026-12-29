@@ -57,6 +57,10 @@ test("prompt, permission reply/list, messages, and event subscription delegate c
   expect(result).toEqual({ id: "m1", sessionID: "s1", time: { created: 42 } });
   expect(promptCalls).toEqual([{ sessionID: "s1", text: "hello", id: "client-1" }]);
 
+  const files = [{ uri: "file:///tmp/note.txt", name: "note.txt" }];
+  await adapter.prompt({ sessionID: "s1", text: "with file", id: "client-2", files });
+  expect(promptCalls[1]).toEqual({ sessionID: "s1", text: "with file", id: "client-2", files });
+
   const permissions = await adapter.listPermissions();
   expect(permissions).toHaveLength(1);
   expect(permissions[0]).toMatchObject({
