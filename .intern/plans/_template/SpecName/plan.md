@@ -5,7 +5,7 @@ status: draft
 # Plan — <SpecName>
 
 > **HOW.** Step-by-step implementation plan. Each step should be small,
-> verifiable, and map to a `Task.md` entry.
+> verifiable, and map to a `task.md` entry.
 
 ## Files
 

@@ -16,7 +16,7 @@
 ## Before you start
 
 - Read `rules.md`.
-- Read the active spec: `SPECmd.md`, then `Plan.md`, then `Task.md`.
+- Read the active spec: `spec.md`, then `plan.md`, then `task.md`.
 - Search for existing components before creating new ones.
 
 ## Definition of done

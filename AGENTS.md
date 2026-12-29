@@ -13,7 +13,7 @@ execute.
 
 1. Read `.intern/rules.md`.
 2. Read the role file that matches the task: `.intern/roles/<Role>.md`.
-3. Read the active spec: `.intern/plans/<SpecName>/{SPECmd,Plan,Task}.md`.
+3. Read the active spec: `.intern/plans/<SpecName>/{spec,plan,task}.md`.
 4. Check the latest daily log in `.intern/daily/`.
 
 ## Creating a spec
@@ -22,8 +22,8 @@ execute.
 /internify.spec <SpecName>
 ```
 
-Scaffolds `.intern/plans/<SpecName>/` and drafts `SPECmd.md`, `Plan.md`,
-`Task.md`.
+Scaffolds `.intern/plans/<SpecName>/` and drafts `spec.md`, `plan.md`,
+`task.md`.
 
 ## Starting work
 

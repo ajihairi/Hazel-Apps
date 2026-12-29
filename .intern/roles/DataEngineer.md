@@ -16,7 +16,7 @@
 ## Before you start
 
 - Read `rules.md`.
-- Read the active spec: `SPECmd.md`, `Plan.md`, `Task.md`.
+- Read the active spec: `spec.md`, `plan.md`, `task.md`.
 - Inspect the service layer and existing models before calling anything.
 - Check every parameter/return type — do not guess.
 

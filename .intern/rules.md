@@ -22,11 +22,11 @@ signing identities, or commit metadata. Leave project identity untouched.
 
 ## 3. Spec writing rules
 
-- `SPECmd.md` = **WHAT** — requirements, behavior, references to existing code.
-- `Plan.md` = **HOW** — step-by-step implementation plan.
-- `Task.md` = **WHO** — task list per role, with snippets.
+- `spec.md` = **WHAT** — requirements, behavior, references to existing code.
+- `plan.md` = **HOW** — step-by-step implementation plan.
+- `task.md` = **WHO** — task list per role, with snippets.
 
-One feature = one folder: `plans/<SpecName>/{SPECmd,Plan,Task}.md`.
+One feature = one folder: `plans/<SpecName>/{spec,plan,task}.md`.
 
 ## 4. DRY — search before you create
 
