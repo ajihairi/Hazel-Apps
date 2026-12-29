@@ -567,6 +567,64 @@ video {
   font-size: 9px;
 }
 
+.session-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 2px 10px;
+  padding: 0 9px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.session-search:focus-within {
+  border-color: rgba(167, 232, 35, 0.35);
+  box-shadow: 0 0 0 3px rgba(167, 232, 35, 0.07);
+}
+
+.session-search-icon {
+  flex: none;
+  color: var(--dim);
+  margin-right: 7px;
+}
+
+.session-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.session-search input::placeholder {
+  color: var(--dim);
+}
+
+.session-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.session-search-clear {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 3px;
+  display: inline-flex;
+  border-radius: 5px;
+}
+
+.session-search-clear:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+}
+
 .session-list {
   flex: 1;
   min-height: 0;
@@ -810,7 +868,7 @@ video {
   inset: 0;
   z-index: 20;
   border: 0;
-  background: transparent;
+  background: rgba(0, 0, 0, 0.3);
   cursor: default;
 }
 
@@ -823,11 +881,12 @@ video {
   padding: 12px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.13);
-  background: linear-gradient(160deg, rgba(27, 38, 31, 0.98), rgba(12, 19, 15, 0.99));
+  background: linear-gradient(160deg, rgba(27, 38, 31, 0.7), rgba(12, 19, 15, 0.7));
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.55),
     0 1px 0 rgba(255, 255, 255, 0.07) inset;
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(22px) saturate(1.15);
+  backdrop-filter: blur(22px) saturate(1.15);
   animation: rise 0.16s ease both;
 }
 
@@ -1935,7 +1994,8 @@ video {
   }
 
   .composer textarea,
-  .text-input {
+  .text-input,
+  .session-search input {
     font-size: 16px;
   }
 

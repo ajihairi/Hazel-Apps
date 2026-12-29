@@ -1,4 +1,5 @@
-import { LogOut, Sparkles, X } from 'lucide-react'
+import { LogOut, Search, Sparkles, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { basename, formatRelative } from '../lib/format'
 import type { SessionSummary } from '../types'
 import { BrandMark } from './BrandMark'
@@ -31,6 +32,18 @@ export function Sidebar({
   onClose,
   onExitDemo,
 }: SidebarProps) {
+  const [query, setQuery] = useState('')
+  const filteredSessions = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return sessions
+    return sessions.filter((session) =>
+      [session.title, session.directory, session.id, session.status, session.lastActivity ?? '']
+        .join(' ')
+        .toLowerCase()
+        .includes(needle),
+    )
+  }, [query, sessions])
+
   return (
     <>
       {mobileOpen && <button type="button" className="sidebar-scrim" onClick={onClose} aria-label="Close sessions" />}
@@ -55,7 +68,30 @@ export function Sidebar({
 
         <div className="sidebar-section-head">
           <span>Sessions</span>
-          <span className="count-pill">{sessions.length}</span>
+          <span className="count-pill">
+            {query.trim() ? `${filteredSessions.length}/${sessions.length}` : sessions.length}
+          </span>
+        </div>
+
+        <div className="session-search">
+          <Search size={14} className="session-search-icon" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search sessions…"
+            aria-label="Search sessions"
+          />
+          {query && (
+            <button
+              type="button"
+              className="session-search-clear"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
 
         <nav className="session-list" aria-label="OpenCode sessions">
@@ -64,7 +100,10 @@ export function Sidebar({
               No recent sessions. Start OpenCode in a terminal and refresh.
             </div>
           )}
-          {sessions.map((session) => {
+          {sessions.length > 0 && filteredSessions.length === 0 && (
+            <div className="session-empty">No sessions match “{query.trim()}”.</div>
+          )}
+          {filteredSessions.map((session) => {
             const active = session.id === selectedId
             return (
               <button

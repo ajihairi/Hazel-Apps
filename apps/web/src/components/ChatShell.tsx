@@ -7,6 +7,7 @@ import type {
   Attachment,
   PermissionItem,
   RoomMessage,
+  RoomSnapshot,
   SendMessageInput,
   ServerEvent,
   SessionSummary,
@@ -96,24 +97,28 @@ export function ChatShell({
     let disposed = false
     let controller: AbortController | null = null
 
+    const applyData = (sessionList: SessionSummary[], room: RoomSnapshot) => {
+      if (disposed) return
+      setSessions(sessionList)
+      setMessages(sortMessages(room.messages))
+      setPermissions(room.permissions)
+      setSelectedId((current) => {
+        if (current && sessionList.some((session) => session.id === current)) return current
+        const saved = getLastSessionId()
+        if (saved && sessionList.some((session) => session.id === saved)) return saved
+        return (
+          sessionList.find((session) => session.status === 'running')?.id ??
+          sessionList[0]?.id ??
+          null
+        )
+      })
+      setConnected(true)
+    }
+
     const init = async () => {
       try {
         const [sessionList, room] = await Promise.all([api.getSessions(), api.getRoom()])
-        if (disposed) return
-        setSessions(sessionList)
-        setMessages(sortMessages(room.messages))
-        setPermissions(room.permissions)
-        setSelectedId((current) => {
-          if (current && sessionList.some((session) => session.id === current)) return current
-          const saved = getLastSessionId()
-          if (saved && sessionList.some((session) => session.id === saved)) return saved
-          return (
-            sessionList.find((session) => session.status === 'running')?.id ??
-            sessionList[0]?.id ??
-            null
-          )
-        })
-        setConnected(true)
+        applyData(sessionList, room)
         setError(null)
       } catch (err) {
         if (disposed) return
@@ -126,6 +131,18 @@ export function ChatShell({
       }
     }
 
+    const pollOnce = async (): Promise<boolean> => {
+      try {
+        const [sessionList, room] = await Promise.all([api.getSessions(), api.getRoom()])
+        applyData(sessionList, room)
+        setError(null)
+        return true
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) onUnauthorized()
+        return false
+      }
+    }
+
     const streamLoop = async () => {
       while (!disposed) {
         controller = new AbortController()
@@ -134,15 +151,17 @@ export function ChatShell({
             if (!disposed) applyEvent(event)
           }, controller.signal)
           if (disposed) break
-          setConnected(false)
         } catch (err) {
           if (disposed) break
           if (err instanceof ApiError && err.status === 401) {
             onUnauthorized()
             return
           }
-          setConnected(false)
         }
+        if (disposed) break
+        const ok = await pollOnce()
+        if (disposed) break
+        setConnected(ok)
         await new Promise((resolve) => setTimeout(resolve, 1600))
       }
     }
