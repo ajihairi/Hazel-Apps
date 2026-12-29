@@ -12,6 +12,7 @@ import {
 } from "./coordinator";
 import { createCorsMiddleware } from "./cors";
 import type { EventHub } from "./event-hub";
+import type { PushService } from "./push";
 import type { RemoteModeController } from "./remote-mode";
 import type { RoomProjector } from "./room-projector";
 import type { SessionMonitor } from "./session-monitor";
@@ -30,6 +31,7 @@ export interface AppDeps {
   hub: Pick<EventHub, "subscribe">;
   uploads: UploadStore;
   remoteMode: RemoteModeController;
+  push?: PushService;
   port: number;
   remoteURL: string | null;
   pwaURL?: string | null;
@@ -154,6 +156,44 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "invalid or expired code" }, 401);
     }
     return c.json({ token });
+  });
+
+  app.get("/api/push/key", (c) => {
+    if (!deps.push) return c.json({ error: "push unavailable" }, 503);
+    return c.json({ publicKey: deps.push.publicKey() });
+  });
+
+  app.post("/api/push/subscribe", async (c) => {
+    if (!deps.push) return c.json({ error: "push unavailable" }, 503);
+    const body = await readJson(c.req.raw);
+    if (!body) return c.json({ error: "invalid request" }, 400);
+    try {
+      deps.push.subscribe(body);
+      return c.json({ ok: true, count: deps.push.count() });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "invalid subscription" }, 400);
+    }
+  });
+
+  app.post("/api/push/unsubscribe", async (c) => {
+    if (!deps.push) return c.json({ error: "push unavailable" }, 503);
+    const body = await readJson(c.req.raw);
+    if (!body || typeof body.endpoint !== "string" || !body.endpoint) {
+      return c.json({ error: "endpoint required" }, 400);
+    }
+    deps.push.unsubscribe(body.endpoint);
+    return c.body(null, 204);
+  });
+
+  app.post("/api/push/test", async (c) => {
+    if (!deps.push) return c.json({ error: "push unavailable" }, 503);
+    await deps.push.send({
+      title: "HazelChat",
+      body: "Notifications are working.",
+      tag: "hazel:test",
+      url: "/",
+    });
+    return c.json({ ok: true, count: deps.push.count() });
   });
 
   app.get("/api/sessions", (c) => c.json({ data: deps.monitor.getSessions() }));

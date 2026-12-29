@@ -7,6 +7,7 @@ import { loadConfig, type DaemonConfig } from "./config";
 import { Coordinator } from "./coordinator";
 import { EventHub } from "./event-hub";
 import { createLiveAdapter, type OpenCodeAdapter } from "./opencode";
+import { createPushService } from "./push";
 import {
   createCommandRunner,
   TailscaleServeController,
@@ -51,6 +52,11 @@ export async function startDaemon(options: StartDaemonOptions): Promise<RunningD
     hub,
     uploads,
   });
+  const push = createPushService({
+    file: join(config.dataDir, "push.json"),
+    subject: config.pwaURL ?? config.remoteURL ?? undefined,
+  });
+  const detachPush = push.attach(hub);
 
   let app: Hono | null = null;
   let server: ReturnType<typeof Bun.serve> | null = null;
@@ -81,6 +87,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<RunningD
       hub,
       uploads,
       remoteMode,
+      push,
       port: actualPort,
       remoteURL: config.remoteURL,
       pwaURL: config.pwaURL,
@@ -104,6 +111,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<RunningD
     const stop = async () => {
       if (stopped) return;
       stopped = true;
+      detachPush();
       coordinator.stop();
       try {
         await remoteMode.setEnabled(false);

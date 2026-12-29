@@ -4,6 +4,7 @@ import type {
   FileSuggestion,
   HealthResponse,
   PermissionItem,
+  PushSubscriptionPayload,
   RoomMessage,
   RoomSnapshot,
   SendMessageInput,
@@ -29,6 +30,10 @@ export interface HazelApi {
   getContextUsage(sessionId: string): Promise<ContextUsage | null>
   getSuggestions(sessionId: string): Promise<SessionSuggestions>
   findFiles(sessionId: string, query: string): Promise<FileSuggestion[]>
+  getPushKey(): Promise<string>
+  subscribePush(subscription: PushSubscriptionPayload): Promise<void>
+  unsubscribePush(endpoint: string): Promise<void>
+  sendTestPush(): Promise<void>
   getRoom(): Promise<RoomSnapshot>
   sendMessage(input: SendMessageInput): Promise<RoomMessage>
   upload(file: File): Promise<Attachment>
@@ -152,6 +157,33 @@ export function createApi({
       )
       const body = (await response.json()) as { data?: FileSuggestion[] }
       return body.data ?? []
+    },
+
+    async getPushKey() {
+      const response = await request('/api/push/key')
+      const body = (await response.json()) as { publicKey?: string }
+      if (!body.publicKey) throw new ApiError(500, 'Push key unavailable')
+      return body.publicKey
+    },
+
+    async subscribePush(subscription) {
+      await request('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(subscription),
+      })
+    },
+
+    async unsubscribePush(endpoint) {
+      await request('/api/push/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint }),
+      })
+    },
+
+    async sendTestPush() {
+      await request('/api/push/test', { method: 'POST' })
     },
 
     async getRoom() {

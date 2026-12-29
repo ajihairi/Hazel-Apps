@@ -1,4 +1,15 @@
-import { Menu, Radio, RefreshCw, Settings, Unplug, WifiOff, X } from 'lucide-react'
+import {
+  Bell,
+  BellOff,
+  Loader2,
+  Menu,
+  Radio,
+  RefreshCw,
+  Settings,
+  Unplug,
+  WifiOff,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, type HazelApi } from '../api'
 import { formatRelative } from '../lib/format'
@@ -7,6 +18,7 @@ import type {
   Attachment,
   ContextUsage,
   PermissionItem,
+  PushSubscriptionPayload,
   RoomMessage,
   RoomSnapshot,
   SendMessageInput,
@@ -32,6 +44,15 @@ function sortMessages(list: RoomMessage[]): RoomMessage[] {
     if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt
     return a.id.localeCompare(b.id)
   })
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = window.atob(base64)
+  const output = new Uint8Array(new ArrayBuffer(raw.length))
+  for (let index = 0; index < raw.length; index++) output[index] = raw.charCodeAt(index)
+  return output
 }
 
 function upsertMessage(list: RoomMessage[], message: RoomMessage): RoomMessage[] {
@@ -63,6 +84,83 @@ export function ChatShell({
   const [lightbox, setLightbox] = useState<{ attachments: Attachment[]; index: number } | null>(
     null,
   )
+  const [pushSupported, setPushSupported] = useState(false)
+  const [pushSubscribed, setPushSubscribed] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushMessage, setPushMessage] = useState<string | null>(null)
+  useEffect(() => {
+    if (demo) return
+    const supported =
+      'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+    setPushSupported(supported)
+    if (!supported) return
+    let disposed = false
+    navigator.serviceWorker.ready
+      .then(async (registration) => {
+        const subscription = await registration.pushManager.getSubscription()
+        if (!disposed) setPushSubscribed(Boolean(subscription))
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+    }
+  }, [demo])
+
+  const enablePush = async () => {
+    setPushBusy(true)
+    setPushMessage(null)
+    try {
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') throw new Error('Notification permission denied')
+      const registration = await navigator.serviceWorker.ready
+      const key = await api.getPushKey()
+      const existing = await registration.pushManager.getSubscription()
+      const subscription =
+        existing ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(key),
+        }))
+      await api.subscribePush(subscription.toJSON() as unknown as PushSubscriptionPayload)
+      setPushSubscribed(true)
+      setPushMessage('Notifications enabled on this device')
+    } catch (err) {
+      setPushMessage(err instanceof Error ? err.message : 'Could not enable notifications')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const disablePush = async () => {
+    setPushBusy(true)
+    setPushMessage(null)
+    try {
+      const registration = await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.getSubscription()
+      if (subscription) {
+        await api.unsubscribePush(subscription.endpoint).catch(() => {})
+        await subscription.unsubscribe().catch(() => {})
+      }
+      setPushSubscribed(false)
+      setPushMessage('Notifications disabled')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const sendTestPush = async () => {
+    setPushBusy(true)
+    setPushMessage(null)
+    try {
+      await api.sendTestPush()
+      setPushMessage('Test notification sent')
+    } catch (err) {
+      setPushMessage(err instanceof Error ? err.message : 'Test notification failed')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
   const failedPayloads = useRef(new Map<string, { input: SendMessageInput; tempId: string }>())
   const lastMessageSignature = messages.length
     ? `${messages[messages.length - 1]?.id}:${messages[messages.length - 1]?.status}`
@@ -454,6 +552,65 @@ export function ChatShell({
                 <span className="settings-label">Device</span>
                 <span className="settings-value">{getToken() ? 'Paired' : 'Not paired'}</span>
               </div>
+            )}
+            {!demo && (
+              <>
+                <div className="settings-divider" />
+                <div className="settings-row">
+                  <span className="settings-label">Notifications</span>
+                  <span className="settings-value">
+                    {!pushSupported
+                      ? 'Not supported'
+                      : pushSubscribed
+                        ? 'Enabled on this device'
+                        : 'Off'}
+                  </span>
+                </div>
+                {!pushSupported ? (
+                  <span className="settings-note">
+                    On iPhone, install HazelChat to Home Screen first, then enable notifications.
+                  </span>
+                ) : pushSubscribed ? (
+                  <>
+                    <button
+                      type="button"
+                      className="settings-action"
+                      onClick={sendTestPush}
+                      disabled={pushBusy}
+                    >
+                      {pushBusy ? (
+                        <Loader2 size={14} className="spin" />
+                      ) : (
+                        <Bell size={14} />
+                      )}{' '}
+                      Send test notification
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-action"
+                      onClick={disablePush}
+                      disabled={pushBusy}
+                    >
+                      <BellOff size={14} /> Disable notifications
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="settings-action"
+                    onClick={enablePush}
+                    disabled={pushBusy}
+                  >
+                    {pushBusy ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : (
+                      <Bell size={14} />
+                    )}{' '}
+                    Enable notifications
+                  </button>
+                )}
+                {pushMessage && <span className="settings-note">{pushMessage}</span>}
+              </>
             )}
             <div className="settings-divider" />
             <button type="button" className="settings-action" onClick={reconnect}>

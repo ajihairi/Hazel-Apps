@@ -71,6 +71,15 @@ export interface FileSuggestion {
   type: 'file' | 'directory'
 }
 
+export interface PushSubscriptionPayload {
+  endpoint: string
+  expirationTime?: number | null
+  keys: {
+    p256dh: string
+    auth: string
+  }
+}
+
 export interface SessionSuggestions {
   commands: CommandSuggestion[]
   agents: AgentSuggestion[]

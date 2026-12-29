@@ -1062,6 +1062,14 @@ video {
   background: rgba(255, 255, 255, 0.075);
 }
 
+.settings-note {
+  display: block;
+  padding: 2px 9px 6px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
 .settings-action {
   width: 100%;
   display: flex;

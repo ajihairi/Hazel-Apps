@@ -292,6 +292,16 @@ export function createDemoApi(): HazelApi {
       }
     },
 
+    async getPushKey() {
+      return ''
+    },
+
+    async subscribePush() {},
+
+    async unsubscribePush() {},
+
+    async sendTestPush() {},
+
     async findFiles(sessionId, query): Promise<FileSuggestion[]> {
       const session = sessions.find((item) => item.id === sessionId)
       const root = session?.directory || '/workspace'
