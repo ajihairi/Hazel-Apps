@@ -159,7 +159,8 @@ video {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(20px, 5vw, 72px);
+  padding: calc(clamp(20px, 5vw, 72px) + env(safe-area-inset-top, 0px)) clamp(20px, 5vw, 72px)
+    calc(clamp(20px, 5vw, 72px) + env(safe-area-inset-bottom, 0px));
   background:
     radial-gradient(1100px 600px at 8% -10%, rgba(167, 232, 35, 0.14), transparent 60%),
     radial-gradient(900px 500px at 95% 110%, rgba(88, 156, 70, 0.12), transparent 55%),
@@ -472,7 +473,7 @@ video {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 18px 13px 14px;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 13px calc(14px + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(180deg, rgba(16, 24, 19, 0.92), rgba(9, 14, 11, 0.96));
   border-right: 1px solid var(--border);
   backdrop-filter: blur(14px);
@@ -795,12 +796,12 @@ video {
 
 .chat-topbar {
   position: relative;
-  height: 58px;
+  height: calc(58px + env(safe-area-inset-top, 0px));
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 20px;
+  padding: env(safe-area-inset-top, 0px) 20px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.065);
   background: rgba(9, 14, 11, 0.55);
   backdrop-filter: blur(12px);
@@ -2052,8 +2053,8 @@ video {
   }
 
   .chat-topbar {
-    padding: 0 12px;
-    height: 54px;
+    padding: env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
+    height: calc(54px + env(safe-area-inset-top, 0px));
   }
 
   .topbar-meta {
@@ -2063,7 +2064,7 @@ video {
   .settings-menu {
     right: 8px;
     width: min(calc(100vw - 16px), 300px);
-    top: 50px;
+    top: calc(50px + env(safe-area-inset-top, 0px));
   }
 
   .topbar-connection {
