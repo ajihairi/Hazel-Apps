@@ -1,8 +1,8 @@
-import { Menu, Radio, WifiOff, X } from 'lucide-react'
+import { Menu, Radio, RefreshCw, Settings, Unplug, WifiOff, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, type HazelApi } from '../api'
 import { formatRelative } from '../lib/format'
-import { getLastSessionId, setLastSessionId } from '../storage'
+import { getLastSessionId, getToken, setLastSessionId } from '../storage'
 import type {
   Attachment,
   PermissionItem,
@@ -19,6 +19,7 @@ import { Sidebar } from './Sidebar'
 
 interface ChatShellProps {
   api: HazelApi
+  apiBase: string
   demo: boolean
   onUnauthorized: () => void
   onExitDemo: () => void
@@ -39,7 +40,13 @@ function upsertMessage(list: RoomMessage[], message: RoomMessage): RoomMessage[]
   return next
 }
 
-export function ChatShell({ api, demo, onUnauthorized, onExitDemo }: ChatShellProps) {
+export function ChatShell({
+  api,
+  apiBase,
+  demo,
+  onUnauthorized,
+  onExitDemo,
+}: ChatShellProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(() => getLastSessionId())
   const [messages, setMessages] = useState<RoomMessage[]>([])
@@ -47,6 +54,8 @@ export function ChatShell({ api, demo, onUnauthorized, onExitDemo }: ChatShellPr
   const [connected, setConnected] = useState(demo)
   const [error, setError] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [reconnectNonce, setReconnectNonce] = useState(0)
   const [lightbox, setLightbox] = useState<{ attachments: Attachment[]; index: number } | null>(
     null,
   )
@@ -144,7 +153,7 @@ export function ChatShell({ api, demo, onUnauthorized, onExitDemo }: ChatShellPr
       disposed = true
       controller?.abort()
     }
-  }, [api, applyEvent, onUnauthorized])
+  }, [api, applyEvent, onUnauthorized, reconnectNonce])
 
   const selectedSession = useMemo(
     () => sessions.find((session) => session.id === selectedId) ?? null,
@@ -218,10 +227,24 @@ export function ChatShell({ api, demo, onUnauthorized, onExitDemo }: ChatShellPr
   const retryMessage = (message: RoomMessage) => {
     const clientId = message.clientMessageId
     if (!clientId) return
-    const payload = failedPayloads.current.get(clientId)
-    if (!payload) return
+    const payload = failedPayloads.current.get(clientId) ?? {
+      input: {
+        sessionId: message.sessionId,
+        text: message.text ?? '',
+        clientMessageId: clientId,
+        attachments: message.attachments ?? [],
+      },
+      tempId: message.id,
+    }
     failedPayloads.current.delete(clientId)
     void deliver(payload.input, payload.tempId)
+  }
+
+  const reconnect = () => {
+    setSettingsOpen(false)
+    setError(null)
+    setConnected(false)
+    setReconnectNonce((value) => value + 1)
   }
 
   const replyPermission = async (
@@ -275,10 +298,79 @@ export function ChatShell({ api, demo, onUnauthorized, onExitDemo }: ChatShellPr
               </span>
             )}
           </div>
-          <div className={`topbar-connection ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
-            {demo ? <Radio size={12} /> : connected ? <Radio size={12} /> : <WifiOff size={12} />}
-            {demo ? 'demo' : connected ? 'live' : 'reconnecting'}
+          <div className="topbar-actions">
+            <div className={`topbar-connection ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
+              {demo ? <Radio size={12} /> : connected ? <Radio size={12} /> : <WifiOff size={12} />}
+              {demo ? 'demo' : connected ? 'live' : 'reconnecting'}
+            </div>
+            <button
+              type="button"
+              className={`icon-button topbar-gear ${settingsOpen ? 'active' : ''}`}
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-label="Connection settings"
+              aria-expanded={settingsOpen}
+            >
+              <Settings size={17} />
+            </button>
           </div>
+
+          {settingsOpen && (
+            <>
+              <button
+                type="button"
+                className="settings-scrim"
+                aria-label="Close settings"
+                onClick={() => setSettingsOpen(false)}
+              />
+              <div className="settings-menu" role="menu">
+                <div className="settings-head">
+                  <span className="settings-title">Connection</span>
+                  <span className={`settings-state ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
+                    {demo ? 'Demo' : connected ? 'Live' : 'Reconnecting'}
+                  </span>
+                </div>
+                <div className="settings-row">
+                  <span className="settings-label">Daemon</span>
+                  <span className="settings-value" title={apiBase}>
+                    {demo ? 'Browser demo workspace' : apiBase || 'Same origin'}
+                  </span>
+                </div>
+                {!demo && (
+                  <div className="settings-row">
+                    <span className="settings-label">Device</span>
+                    <span className="settings-value">{getToken() ? 'Paired' : 'Not paired'}</span>
+                  </div>
+                )}
+                <div className="settings-divider" />
+                <button type="button" className="settings-action" onClick={reconnect}>
+                  <RefreshCw size={14} /> Reconnect stream
+                </button>
+                {demo ? (
+                  <button
+                    type="button"
+                    className="settings-action"
+                    onClick={() => {
+                      setSettingsOpen(false)
+                      onExitDemo()
+                    }}
+                  >
+                    <Unplug size={14} /> Exit demo
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="settings-action danger"
+                    onClick={() => {
+                      setSettingsOpen(false)
+                      onUnauthorized()
+                    }}
+                  >
+                    <Unplug size={14} /> Disconnect device
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </header>
 
         {error && (

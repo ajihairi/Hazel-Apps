@@ -14,6 +14,7 @@ import {
 
 interface ActiveSession {
   api: HazelApi
+  apiBase: string
   demo: boolean
 }
 
@@ -42,7 +43,7 @@ export default function App() {
 
   const boot = useCallback(async () => {
     if (new URLSearchParams(window.location.search).get('demo') === '1') {
-      setSession({ api: createDemoApi(), demo: true })
+      setSession({ api: createDemoApi(), apiBase: '', demo: true })
       setBooting(false)
       return
     }
@@ -57,7 +58,7 @@ export default function App() {
         setToken(result.token)
         clearPairHash()
         setPairError(null)
-        setSession({ api: createApi({ baseUrl: base, token: result.token }), demo: false })
+        setSession({ api: createApi({ baseUrl: base, token: result.token }), apiBase: base, demo: false })
       } catch (err) {
         setPairError(err instanceof Error ? err.message : 'Pairing failed')
       } finally {
@@ -67,7 +68,7 @@ export default function App() {
     }
     const token = getToken()
     if (token) {
-      setSession({ api: createApi({ baseUrl: base, token }), demo: false })
+      setSession({ api: createApi({ baseUrl: base, token }), apiBase: base, demo: false })
     }
     setBooting(false)
   }, [])
@@ -86,12 +87,12 @@ export default function App() {
     clearPairHash()
     setPairError(null)
     setInitialCode('')
-    setSession({ api: createApi({ baseUrl: base, token: result.token }), demo: false })
+    setSession({ api: createApi({ baseUrl: base, token: result.token }), apiBase: base, demo: false })
   }, [])
 
   const handleDemo = useCallback(() => {
     setPairError(null)
-    setSession({ api: createDemoApi(), demo: true })
+    setSession({ api: createDemoApi(), apiBase: '', demo: true })
   }, [])
 
   const exitDemo = useCallback(() => {
@@ -124,6 +125,7 @@ export default function App() {
   return (
     <ChatShell
       api={session.api}
+      apiBase={session.apiBase}
       demo={session.demo}
       onUnauthorized={onUnauthorized}
       onExitDemo={exitDemo}
