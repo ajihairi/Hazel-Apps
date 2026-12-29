@@ -1,0 +1,234 @@
+import { OpenCode } from "@opencode/client";
+import { Service } from "@opencode/client/service";
+import type {
+  OpenCodeEvent,
+  OpenCodePromptFile,
+  OpenCodePromptResult,
+  PermissionItem,
+  SessionSummary,
+} from "./types";
+
+export type { OpenCodeEvent, OpenCodePromptFile, OpenCodePromptResult } from "./types";
+
+export class OpenCodeUnavailableError extends Error {
+  constructor(message = "OpenCode service unavailable", options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "OpenCodeUnavailableError";
+  }
+}
+
+export interface OpenCodeAdapter {
+  discover(): Promise<void>;
+  isConnected(): boolean;
+  listSessions(): Promise<SessionSummary[]>;
+  prompt(input: { sessionID: string; text: string; id?: string; files?: OpenCodePromptFile[] }): Promise<OpenCodePromptResult>;
+  listPermissions(): Promise<PermissionItem[]>;
+  replyPermission(input: { sessionID: string; requestID: string; decision: "once" | "always" | "reject" }): Promise<void>;
+  listMessages(sessionID: string): Promise<Array<Record<string, unknown>>>;
+  subscribe(signal: AbortSignal): AsyncIterable<OpenCodeEvent>;
+}
+
+interface RawSession {
+  id: string;
+  title?: string;
+  location?: { directory?: string };
+  time?: { updated?: number; created?: number };
+}
+
+interface RawPermission {
+  id: string;
+  sessionID: string;
+  action?: string;
+  resources?: string[];
+  message?: string;
+  sessionTitle?: string;
+}
+
+interface RawSessionList {
+  data: RawSession[];
+}
+
+interface RawPermissionList {
+  data: RawPermission[];
+}
+
+export interface TestOpenCodeClient {
+  session?: {
+    list?: () => Promise<RawSessionList>;
+    active?: () => Promise<Record<string, { type?: string }>>;
+    prompt?: (input: {
+      sessionID: string;
+      text: string;
+      id?: string;
+      files?: OpenCodePromptFile[];
+    }) => Promise<OpenCodePromptResult>;
+  };
+  permission?: {
+    request?: { list?: (input: Record<string, never>) => Promise<RawPermissionList> };
+    reply?: (input: { sessionID: string; requestID: string; decision: "once" | "always" | "reject" }) => Promise<void>;
+  };
+  message?: {
+    list?: (input: { sessionID: string }) => Promise<{ data?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>;
+  };
+  event?: {
+    subscribe?: (options?: { signal?: AbortSignal }) => AsyncIterable<Record<string, unknown>>;
+  };
+}
+
+function mapPermission(raw: RawPermission): PermissionItem {
+  const sessionId = String(raw.sessionID);
+  const resources = Array.isArray(raw.resources) ? raw.resources.filter((r): r is string => typeof r === "string") : [];
+  return {
+    id: String(raw.id),
+    sessionId,
+    sessionTitle: typeof raw.sessionTitle === "string" && raw.sessionTitle ? raw.sessionTitle : sessionId,
+    title: raw.action || raw.message || "Permission request",
+    detail: resources.length > 0 ? resources.join(", ") : raw.message ?? null,
+    createdAt: Date.now(),
+  };
+}
+
+export function createAdapterForTest(client: TestOpenCodeClient): OpenCodeAdapter {
+  let connected = true;
+  return {
+    async discover() {
+      connected = true;
+    },
+    isConnected() {
+      return connected;
+    },
+    async listSessions() {
+      const emptyList: RawSessionList = { data: [] };
+      const emptyActive: Record<string, { type?: string }> = {};
+      const [listResult, activeMap] = await Promise.all([
+        client.session?.list?.() ?? Promise.resolve(emptyList),
+        client.session?.active?.() ?? Promise.resolve(emptyActive),
+      ]);
+      return (listResult?.data ?? [])
+        .map((session): SessionSummary => ({
+          id: String(session.id),
+          title: session.title || "(untitled)",
+          directory: session.location?.directory ?? "",
+          status: activeMap[String(session.id)]?.type === "running" ? "running" : "idle",
+          updatedAt: session.time?.updated ?? 0,
+          lastActivity: null,
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async prompt(input) {
+      if (!client.session?.prompt) throw new OpenCodeUnavailableError("prompt unavailable");
+      return client.session.prompt(input);
+    },
+    async listPermissions() {
+      const result = await (client.permission?.request?.list?.({}) ?? Promise.resolve({ data: [] }));
+      return (result?.data ?? []).map(mapPermission);
+    },
+    async replyPermission(input) {
+      if (!client.permission?.reply) throw new OpenCodeUnavailableError("replyPermission unavailable");
+      await client.permission.reply(input);
+    },
+    async listMessages(sessionID) {
+      const result = await (client.message?.list?.({ sessionID }) ?? Promise.resolve([]));
+      if (Array.isArray(result)) return result;
+      return result?.data ?? [];
+    },
+    async *subscribe(signal) {
+      if (!client.event?.subscribe) throw new OpenCodeUnavailableError("event stream unavailable");
+      for await (const raw of client.event.subscribe({ signal })) {
+        yield {
+          id: String(raw.id ?? ""),
+          type: String(raw.type ?? ""),
+          created: typeof raw.created === "number" ? raw.created : 0,
+          data:
+            raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
+              ? (raw.data as Record<string, unknown>)
+              : {},
+        };
+      }
+    },
+  };
+}
+
+export function createLiveAdapter(): OpenCodeAdapter {
+  let client: ReturnType<typeof OpenCode.make> | null = null;
+  let connected = false;
+
+  const requireClient = (): ReturnType<typeof OpenCode.make> => {
+    if (!client) throw new OpenCodeUnavailableError();
+    return client;
+  };
+
+  return {
+    async discover() {
+      try {
+        const endpoint = await Service.discover({ version: "2.6.7" });
+        if (!endpoint) throw new OpenCodeUnavailableError("OpenCode service not found");
+        const authHeaders = Service.headers(endpoint) ?? {};
+        client = OpenCode.make({ baseUrl: endpoint.url, headers: authHeaders });
+        connected = true;
+      } catch (err) {
+        client = null;
+        connected = false;
+        if (err instanceof OpenCodeUnavailableError) throw err;
+        throw new OpenCodeUnavailableError("OpenCode service discovery failed", { cause: err });
+      }
+    },
+    isConnected() {
+      return connected;
+    },
+    async listSessions() {
+      const current = requireClient();
+      const [listResult, activeMap] = await Promise.all([current.session.list(), current.session.active()]);
+      const active = activeMap as Record<string, { type?: string } | undefined>;
+      return (listResult?.data ?? [])
+        .map((session): SessionSummary => ({
+          id: String(session.id),
+          title: session.title || "(untitled)",
+          directory: session.location?.directory ?? "",
+          status: active[String(session.id)]?.type === "running" ? "running" : "idle",
+          updatedAt: session.time?.updated ?? 0,
+          lastActivity: null,
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async prompt(input) {
+      const current = requireClient();
+      const result = await current.session.prompt({
+        sessionID: input.sessionID,
+        text: input.text,
+        id: input.id,
+        files: input.files,
+      });
+      return result as unknown as OpenCodePromptResult;
+    },
+    async listPermissions() {
+      const current = requireClient();
+      const result = await current.permission.request.list({});
+      return (result?.data ?? []).map((item) =>
+        mapPermission(item as unknown as RawPermission),
+      );
+    },
+    async replyPermission(input) {
+      const current = requireClient();
+      await current.permission.reply(input);
+    },
+    async listMessages(sessionID) {
+      const current = requireClient();
+      const result = await current.message.list({ sessionID });
+      return (result?.data ?? []) as unknown as Array<Record<string, unknown>>;
+    },
+    async *subscribe(signal) {
+      const current = requireClient();
+      for await (const raw of current.event.subscribe({ signal })) {
+        const event = raw as unknown as Record<string, unknown>;
+        const data = event.data;
+        yield {
+          id: String(event.id ?? ""),
+          type: String(event.type ?? ""),
+          created: typeof event.created === "number" ? event.created : 0,
+          data: data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {},
+        };
+      }
+    },
+  };
+}
