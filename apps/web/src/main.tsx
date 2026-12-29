@@ -20,6 +20,25 @@ function preventZoom() {
 
 preventZoom()
 
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller)
+  let reloading = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return
+    reloading = true
+    window.location.reload()
+  })
+  const checkForUpdate = () => {
+    navigator.serviceWorker.ready
+      .then((registration) => registration.update())
+      .catch(() => undefined)
+  }
+  window.addEventListener('load', checkForUpdate)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate()
+  })
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
