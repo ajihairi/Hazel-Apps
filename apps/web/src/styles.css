@@ -1401,10 +1401,21 @@ video {
   margin-left: 2px;
 }
 
+.thinking-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
 .typing-indicator {
   display: inline-flex;
   gap: 4px;
-  padding: 4px 0;
+  padding: 4px 0 4px 6px;
 }
 
 .typing-indicator span {

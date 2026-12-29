@@ -27,10 +27,15 @@ export function ChatThread({
     () => new Map(sessions.map((session) => [session.id, session.status])),
     [sessions],
   )
+  const thinking =
+    messages.some((message) => message.status === 'running' || message.status === 'queued') ||
+    (viewMode === 'all'
+      ? messages.some((message) => statusBySession.get(message.sessionId) === 'running')
+      : selectedSessionId !== null && statusBySession.get(selectedSessionId) === 'running')
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages.length, messages[messages.length - 1]?.status])
+  }, [messages.length, messages[messages.length - 1]?.status, thinking])
 
   return (
     <div className="thread-scroll">
@@ -66,6 +71,16 @@ export function ChatThread({
               onRetry={message.role === 'user' ? onRetry : undefined}
             />
           ))
+        )}
+        {thinking && (
+          <div className="thinking-line" role="status" aria-live="polite">
+            <span>Thinking</span>
+            <span className="typing-indicator" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          </div>
         )}
         <div ref={endRef} />
       </div>
