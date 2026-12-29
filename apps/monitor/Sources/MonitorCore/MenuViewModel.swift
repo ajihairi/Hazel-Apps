@@ -21,6 +21,7 @@ public final class MenuViewModel: ObservableObject {
     private var remoteURL: String?
     private var pwaURL: String?
     private var isObservingPower = false
+    private var isRestartingDaemon = false
     private var errorIsFromRefresh = false
 
     public init(
@@ -77,6 +78,7 @@ public final class MenuViewModel: ObservableObject {
     }
 
     public func refresh() async {
+        guard !isRestartingDaemon else { return }
         preventSleep = sleep.isEnabled
         guard let client = clientProvider() else {
             setError("Daemon is not running", fromRefresh: true)
@@ -200,13 +202,18 @@ public final class MenuViewModel: ObservableObject {
             setError("Daemon manager unavailable")
             return
         }
+        isRestartingDaemon = true
         do {
             _ = try await daemonManager.restart()
             pairing = nil
+            errorMessage = nil
+            errorIsFromRefresh = false
         } catch {
+            isRestartingDaemon = false
             setError(error.localizedDescription)
             return
         }
+        isRestartingDaemon = false
         await refresh()
     }
 
