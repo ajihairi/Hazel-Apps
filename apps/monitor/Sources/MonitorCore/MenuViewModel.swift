@@ -19,6 +19,7 @@ public final class MenuViewModel: ObservableObject {
     private let sleep: SleepController
     private let openURL: (URL) -> Void
     private var remoteURL: String?
+    private var pwaURL: String?
     private var isObservingPower = false
     private var errorIsFromRefresh = false
 
@@ -90,6 +91,7 @@ public final class MenuViewModel: ObservableObject {
             opencodeConnected = status.opencodeConnected
             daemonPort = status.port
             remoteURL = status.remoteURL
+            pwaURL = status.pwaURL
             sessions = try await client.sessions()
             if errorIsFromRefresh {
                 errorMessage = nil
@@ -132,6 +134,7 @@ public final class MenuViewModel: ObservableObject {
             opencodeConnected = status.opencodeConnected
             daemonPort = status.port
             remoteURL = status.remoteURL
+            pwaURL = status.pwaURL
             sessions = try await client.sessions()
         } catch {
             setError(error.localizedDescription, fromRefresh: true)
@@ -181,7 +184,9 @@ public final class MenuViewModel: ObservableObject {
 
     public func openChat() {
         let urlString: String
-        if remoteMode, let remoteURL, !remoteURL.isEmpty {
+        if remoteMode, let pwaURL, !pwaURL.isEmpty {
+            urlString = pwaURL.hasSuffix("/") ? pwaURL : pwaURL + "/"
+        } else if remoteMode, let remoteURL, !remoteURL.isEmpty {
             urlString = remoteURL.hasSuffix("/") ? remoteURL : remoteURL + "/"
         } else {
             urlString = "http://127.0.0.1:\(daemonPort ?? 4788)/"

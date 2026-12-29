@@ -5,12 +5,20 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var opencodeConnected: Bool
     public var port: Int
     public var remoteURL: String?
+    public var pwaURL: String?
 
-    public init(remoteMode: Bool, opencodeConnected: Bool, port: Int, remoteURL: String?) {
+    public init(
+        remoteMode: Bool,
+        opencodeConnected: Bool,
+        port: Int,
+        remoteURL: String?,
+        pwaURL: String? = nil
+    ) {
         self.remoteMode = remoteMode
         self.opencodeConnected = opencodeConnected
         self.port = port
         self.remoteURL = remoteURL
+        self.pwaURL = pwaURL
     }
 }
 
