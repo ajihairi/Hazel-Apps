@@ -820,3 +820,15 @@ Record results in `README.md` checklist.
 - Human runs `bun run --cwd apps/web test` — all web tests PASS.
 - Human runs `bun run --cwd apps/web build` — `apps/web/dist/index.html` generated.
 - Human runs manual smoke checklist in `README.md` (T11).
+
+## Daemon implementation addendum — 2026-12-29
+
+Current reality after `feat/hazel-chat-pwa` merged: `apps/web/` PWA exists (Vite React, Vercel deployed, attachments/media/demo). Daemon work now targets `apps/daemon/` only; PWA tasks T9-T11 are already implemented. Deviations from earlier daemon steps:
+
+- `apps/daemon` is standalone (own `package.json`, Bun + TypeScript + Hono); do **not** create root workspace `package.json` or `packages/shared`. Daemon-local types mirror `apps/web/src/types.ts`.
+- No static PWA serving in daemon. Daemon serves JSON/SSE/upload API on `127.0.0.1` only; PWA on Vercel calls it over Tailscale Serve HTTPS.
+- Add CORS middleware: allowed origins from `HAZEL_ALLOWED_ORIGINS` (comma-separated, exact match; also allow `http://localhost:5173` / `http://127.0.0.1:5173` for dev). Handle OPTIONS preflight; allow `Authorization, Content-Type`; methods GET/POST; no credentials.
+- Config adds `pwaURL: string | null` from `HAZEL_PWA_URL` alongside `remoteURL`. Admin pairing-code response `{ code, expiresAt, url }`: if `pwaURL` set, `url = ${pwaURL}/#pair=${code}&api=${encodeURIComponent(remoteURL)}` (requires both pwaURL and remoteURL); else legacy `${remoteURL}/#pair=${code}`. Admin status returns `{ remoteMode, opencodeConnected, port, remoteURL, pwaURL }`.
+- Uploads: `POST /api/uploads` (bearer auth, multipart field `file`) stores file under `${dataDir}/uploads/<attachmentId>/<safeName>` (20MB max), metadata in daemon storage; returns `{ attachment: { id, name, mime, size, url } }` where `url = /api/uploads/<id>?k=<secret>`. Add public `GET /api/uploads/:id?k=...` media route validating per-attachment secret, streaming bytes with correct `Content-Type` (no bearer required so `<img>/<video>` work; unguessable key + UUID id). Room send accepts `attachments: Attachment[]`; daemon maps ready attachments to OpenCode prompt `files: [{ uri: file://<storedPath>, name, description? }]`; store attachments on user room message; assistant/room events unchanged. Validate attachments exist/belong; max 10 per message.
+- `POST /api/room/messages` body `{ sessionId, text, clientMessageId, attachments?: Attachment[] }`; existing idempotency by `clientMessageId`.
+- Keep daemon README/runbook at `apps/daemon/README.md` with env vars (`HAZEL_PORT`, `HAZEL_REMOTE_URL`, `HAZEL_PWA_URL`, `HAZEL_ALLOWED_ORIGINS`) and manual smoke for Vercel PWA pairing over Tailscale.

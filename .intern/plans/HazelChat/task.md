@@ -26,3 +26,12 @@ status: draft
 - Daemon bind `127.0.0.1` only; auth bearer for all API except health/pair; admin token separate.
 - Remote Mode starts OFF on every daemon launch; pairing/admin code requires Remote Mode ON + `HAZEL_REMOTE_URL`.
 - Reminder: `apps/web/src/components/` paths live under `apps/web/src/components/`.
+
+## Daemon-only execution (2026-12-29)
+
+| # | Role | Task | Files | Done |
+|---|------|------|-------|------|
+| D1 | Engineer | Daemon package, config, auth/pairing, CORS skeleton | `apps/daemon/package.json`, `tsconfig.json`, `src/{config,auth,app,cors}.ts` | [ ] |
+| D2 | Engineer | OpenCode adapter + event hub + session monitor | `apps/daemon/src/{opencode,event-hub,session-monitor}.ts` | [ ] |
+| D3 | DataEngineer | Upload store + SQLite room store + projector + coordinator | `apps/daemon/src/{uploads,room-store,room-projector,coordinator}.ts` | [ ] |
+| D4 | Engineer | Full HTTP/SSE/upload/media API + Tailscale remote mode + entrypoint + README | `apps/daemon/src/{app,index,remote-mode}.ts`, `apps/daemon/README.md` | [ ] |
