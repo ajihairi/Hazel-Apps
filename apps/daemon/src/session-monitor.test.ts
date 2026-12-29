@@ -91,6 +91,23 @@ test("refresh loads sessions and permissions and emits both events", async () =>
   expect(seen.map((e) => e.type)).toEqual(["sessions.updated", "permissions.updated"]);
 });
 
+test("session agent and model selection events update session metadata", async () => {
+  const hub = new EventHub();
+  const monitor = new SessionMonitor(
+    fakeAdapter(
+      [{ id: "s1", title: "One", directory: "/one", status: "idle", updatedAt: 10, lastActivity: null, agent: "build", model: "deepseek-v4.1-flash" }],
+      [],
+    ),
+    hub,
+  );
+  await monitor.refresh();
+  expect(monitor.getSessions()[0]?.agent).toBe("build");
+  monitor.handleEvent({ id: "a1", type: "session.agent.selected", created: 20, data: { sessionID: "s1", agent: "plan" } });
+  expect(monitor.getSessions()[0]?.agent).toBe("plan");
+  monitor.handleEvent({ id: "m1", type: "session.model.selected", created: 21, data: { sessionID: "s1", model: { id: "gpt-5", providerID: "openai" } } });
+  expect(monitor.getSessions()[0]?.model).toBe("gpt-5");
+});
+
 test("session renamed/created/deleted and duplicate event ids are handled", async () => {
   const hub = new EventHub();
   const monitor = new SessionMonitor(

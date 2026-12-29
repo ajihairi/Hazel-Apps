@@ -48,6 +48,8 @@ export function createDemoApi(): HazelApi {
       status: 'running',
       updatedAt: now() - 120_000,
       lastActivity: 'writing chat room components',
+      agent: 'build',
+      model: 'deepseek-v4.1-flash',
     },
     {
       id: 'ses_demo_logo',
@@ -56,6 +58,8 @@ export function createDemoApi(): HazelApi {
       status: 'needs_permission',
       updatedAt: now() - 360_000,
       lastActivity: 'awaiting permission to run build',
+      agent: 'plan',
+      model: 'claude-sonnet-4-5',
     },
     {
       id: 'ses_demo_vault',
@@ -64,6 +68,8 @@ export function createDemoApi(): HazelApi {
       status: 'idle',
       updatedAt: now() - 18 * 60_000,
       lastActivity: 'waiting for next prompt',
+      agent: 'build',
+      model: 'deepseek-v4.1-flash',
     },
   ]
 

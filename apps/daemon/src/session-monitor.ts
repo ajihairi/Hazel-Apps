@@ -154,6 +154,13 @@ export class SessionMonitor {
           event.created ??
           existing?.updatedAt ??
           Date.now();
+        const rawModel = data.model;
+        const model =
+          typeof rawModel === "string"
+            ? rawModel
+            : rawModel && typeof rawModel === "object" && typeof (rawModel as Record<string, unknown>).id === "string"
+              ? String((rawModel as Record<string, unknown>).id)
+              : existing?.model ?? null;
         const session: SessionSummary = {
           id: sessionID,
           title: asString(data.title) ?? existing?.title ?? "(untitled)",
@@ -161,10 +168,44 @@ export class SessionMonitor {
           status: existing?.status ?? deriveStatus(this.pendingFor(sessionID), this.active.has(sessionID)),
           updatedAt,
           lastActivity: existing?.lastActivity ?? null,
+          agent: asString(data.agent) ?? existing?.agent ?? null,
+          model,
         };
         this.sessions.set(sessionID, session);
         this.syncPermissionTitles();
         this.emitSessions();
+        break;
+      }
+      case "session.agent.selected": {
+        const existing = this.sessions.get(sessionID);
+        const agent = asString(data.agent);
+        if (existing && agent) {
+          this.sessions.set(sessionID, {
+            ...existing,
+            agent,
+            updatedAt: Math.max(existing.updatedAt, event.created || Date.now()),
+          });
+          this.emitSessions();
+        }
+        break;
+      }
+      case "session.model.selected": {
+        const existing = this.sessions.get(sessionID);
+        const rawModel = data.model;
+        const model =
+          typeof rawModel === "string"
+            ? rawModel
+            : rawModel && typeof rawModel === "object" && typeof (rawModel as Record<string, unknown>).id === "string"
+              ? String((rawModel as Record<string, unknown>).id)
+              : undefined;
+        if (existing && model) {
+          this.sessions.set(sessionID, {
+            ...existing,
+            model,
+            updatedAt: Math.max(existing.updatedAt, event.created || Date.now()),
+          });
+          this.emitSessions();
+        }
         break;
       }
       case "session.renamed": {

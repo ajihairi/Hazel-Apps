@@ -94,6 +94,8 @@ interface RawSession {
   title?: string;
   location?: { directory?: string };
   time?: { updated?: number; created?: number };
+  agent?: string;
+  model?: { id?: string } | string;
 }
 
 interface RawPermission {
@@ -173,6 +175,12 @@ export interface TestOpenCodeClient {
   contextUsage?: (input: { sessionID: string }) => Promise<RawContextUsage>;
 }
 
+function rawModelID(model: RawSession["model"]): string | null {
+  if (typeof model === "string") return model || null;
+  if (model && typeof model === "object" && typeof model.id === "string" && model.id) return model.id;
+  return null;
+}
+
 function mapPermission(raw: RawPermission): PermissionItem {
   const sessionId = String(raw.sessionID);
   const resources = Array.isArray(raw.resources) ? raw.resources.filter((r): r is string => typeof r === "string") : [];
@@ -210,6 +218,8 @@ export function createAdapterForTest(client: TestOpenCodeClient): OpenCodeAdapte
           status: activeMap[String(session.id)]?.type === "running" ? "running" : "idle",
           updatedAt: session.time?.updated ?? 0,
           lastActivity: null,
+          agent: typeof session.agent === "string" && session.agent ? session.agent : null,
+          model: rawModelID(session.model),
         }))
         .sort((a, b) => b.updatedAt - a.updatedAt);
     },
@@ -333,6 +343,8 @@ export function createLiveAdapter(): OpenCodeAdapter {
           status: active[String(session.id)]?.type === "running" ? "running" : "idle",
           updatedAt: session.time?.updated ?? 0,
           lastActivity: null,
+          agent: typeof session.agent === "string" && session.agent ? session.agent : null,
+          model: rawModelID(session.model),
         }))
         .sort((a, b) => b.updatedAt - a.updatedAt);
     },

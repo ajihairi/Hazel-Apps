@@ -7,6 +7,8 @@ export interface SessionSummary {
   status: SessionStatus;
   updatedAt: number;
   lastActivity?: string | null;
+  agent?: string | null;
+  model?: string | null;
 }
 
 export interface TextPart {

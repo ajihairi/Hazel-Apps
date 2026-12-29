@@ -55,6 +55,14 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return output
 }
 
+function formatModelLabel(model: string): string {
+  return model
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((part) => (/^[a-z]/.test(part) ? part[0].toUpperCase() + part.slice(1) : part))
+    .join(' ')
+}
+
 function upsertMessage(list: RoomMessage[], message: RoomMessage): RoomMessage[] {
   const index = list.findIndex((item) => item.id === message.id)
   if (index < 0) return sortMessages([...list, message])
@@ -475,12 +483,31 @@ export function ChatShell({
           </button>
           <div className="topbar-session">
             <span className={`status-dot ${topbarStatus}`} />
-            <span className="topbar-title">{currentTitle}</span>
-            {viewMode === 'session' && selectedSession && (
-              <span className="topbar-meta">
-                updated {formatRelative(selectedSession.updatedAt)}
-              </span>
-            )}
+            <div className="topbar-copy">
+              <div className="topbar-title-row">
+                <span className="topbar-title">{currentTitle}</span>
+                {viewMode === 'session' && selectedSession && (
+                  <span className="topbar-meta">
+                    updated {formatRelative(selectedSession.updatedAt)}
+                  </span>
+                )}
+              </div>
+              {viewMode === 'session' && selectedSession && (selectedSession.agent || selectedSession.model) && (
+                <div className="topbar-model">
+                  {selectedSession.agent && (
+                    <span className="topbar-agent">{selectedSession.agent}</span>
+                  )}
+                  {selectedSession.agent && selectedSession.model && (
+                    <span className="topbar-model-sep">•</span>
+                  )}
+                  {selectedSession.model && (
+                    <span className="topbar-model-name" title={selectedSession.model}>
+                      {formatModelLabel(selectedSession.model)}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
           <div className="topbar-actions">
             {viewMode === 'session' && contextUsage && <ContextMeter usage={contextUsage} />}
