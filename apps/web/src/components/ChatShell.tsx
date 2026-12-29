@@ -50,6 +50,7 @@ export function ChatShell({
 }: ChatShellProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(() => getLastSessionId())
+  const [viewMode, setViewMode] = useState<'all' | 'session'>('session')
   const [messages, setMessages] = useState<RoomMessage[]>([])
   const [permissions, setPermissions] = useState<PermissionItem[]>([])
   const [connected, setConnected] = useState(demo)
@@ -181,8 +182,28 @@ export function ChatShell({
 
   const selectSession = (id: string) => {
     setSelectedId(id)
+    setViewMode('session')
     setLastSessionId(id)
   }
+
+  const selectAllSessions = () => {
+    setViewMode('all')
+  }
+
+  const visibleMessages = useMemo(
+    () =>
+      viewMode === 'all'
+        ? messages
+        : messages.filter((message) => message.sessionId === selectedId),
+    [messages, selectedId, viewMode],
+  )
+
+  const topbarStatus = useMemo(() => {
+    if (viewMode !== 'all') return selectedSession?.status ?? 'unknown'
+    if (sessions.some((session) => session.status === 'running')) return 'running'
+    if (sessions.some((session) => session.status === 'needs_permission')) return 'needs_permission'
+    return sessions.length > 0 ? 'idle' : 'unknown'
+  }, [sessions, selectedSession, viewMode])
 
   const deliver = useCallback(
     async (input: SendMessageInput, tempId: string) => {
@@ -283,17 +304,22 @@ export function ChatShell({
     setLightbox({ attachments, index })
   }
 
-  const currentTitle = selectedSession?.title || 'No session selected'
+  const currentTitle =
+    viewMode === 'all'
+      ? `All sessions · ${sessions.length}`
+      : selectedSession?.title || 'No session selected'
 
   return (
     <div className="chat-shell">
       <Sidebar
         sessions={sessions}
         selectedId={selectedId}
+        viewMode={viewMode}
         connected={connected}
         demo={demo}
         mobileOpen={sidebarOpen}
         onSelect={selectSession}
+        onSelectAll={selectAllSessions}
         onClose={() => setSidebarOpen(false)}
         onExitDemo={onExitDemo}
       />
@@ -309,9 +335,9 @@ export function ChatShell({
             <Menu size={18} />
           </button>
           <div className="topbar-session">
-            <span className={`status-dot ${selectedSession?.status ?? 'unknown'}`} />
+            <span className={`status-dot ${topbarStatus}`} />
             <span className="topbar-title">{currentTitle}</span>
-            {selectedSession && (
+            {viewMode === 'session' && selectedSession && (
               <span className="topbar-meta">
                 updated {formatRelative(selectedSession.updatedAt)}
               </span>
@@ -345,12 +371,13 @@ export function ChatShell({
         )}
 
         <ChatThread
-          messages={messages}
+          messages={visibleMessages}
           sessions={sessions}
           selectedSessionId={selectedId}
           onOpenMedia={openMedia}
           onRetry={retryMessage}
           demo={demo}
+          viewMode={viewMode}
         />
 
         <div className="thread-bottom">

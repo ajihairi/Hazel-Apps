@@ -10,6 +10,7 @@ interface ChatThreadProps {
   onOpenMedia: (attachments: Attachment[], index: number) => void
   onRetry: (message: RoomMessage) => void
   demo: boolean
+  viewMode: 'all' | 'session'
 }
 
 export function ChatThread({
@@ -19,6 +20,7 @@ export function ChatThread({
   onOpenMedia,
   onRetry,
   demo,
+  viewMode,
 }: ChatThreadProps) {
   const endRef = useRef<HTMLDivElement>(null)
   const statusBySession = useMemo(
@@ -40,11 +42,15 @@ export function ChatThread({
             </div>
             <h2>One room. Every session.</h2>
             <p>
-              {selectedSessionId
-                ? 'Send a prompt below or attach an image, video, or file. Responses stream back here.'
-                : demo
-                  ? 'Demo mode is ready. Pick a session and send a prompt to see the chat flow.'
-                  : 'No recent OpenCode sessions yet. Start one in your terminal, then refresh.'}
+              {viewMode === 'all'
+                ? selectedSessionId
+                  ? 'All sessions feed. Which session gets the next prompt is shown in the composer below.'
+                  : demo
+                    ? 'Demo mode is ready. Pick a session and send a prompt to see the chat flow.'
+                    : 'No recent OpenCode sessions yet. Start one in your terminal, then refresh.'
+                : selectedSessionId
+                  ? 'No messages in this session yet. Send a prompt below or attach an image, video, or file.'
+                  : 'Pick an OpenCode session from the sidebar to start chatting.'}
             </p>
           </div>
         ) : (

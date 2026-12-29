@@ -643,6 +643,27 @@ video {
   line-height: 1.5;
 }
 
+.session-all {
+  margin-bottom: 4px;
+}
+
+.all-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  margin-top: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(167, 232, 35, 0.1);
+  color: var(--lime);
+}
+
+.session-all.active .all-icon {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+
 .session-item {
   width: 100%;
   display: flex;

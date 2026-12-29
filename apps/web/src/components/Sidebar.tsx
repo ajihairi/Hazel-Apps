@@ -1,4 +1,4 @@
-import { LogOut, Search, Sparkles, X } from 'lucide-react'
+import { Layers, LogOut, Search, Sparkles, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { basename, formatRelative } from '../lib/format'
 import type { SessionSummary } from '../types'
@@ -7,10 +7,12 @@ import { BrandMark } from './BrandMark'
 interface SidebarProps {
   sessions: SessionSummary[]
   selectedId: string | null
+  viewMode: 'all' | 'session'
   connected: boolean
   demo: boolean
   mobileOpen: boolean
   onSelect: (id: string) => void
+  onSelectAll: () => void
   onClose: () => void
   onExitDemo: () => void
 }
@@ -25,10 +27,12 @@ const STATUS_LABEL: Record<string, string> = {
 export function Sidebar({
   sessions,
   selectedId,
+  viewMode,
   connected,
   demo,
   mobileOpen,
   onSelect,
+  onSelectAll,
   onClose,
   onExitDemo,
 }: SidebarProps) {
@@ -95,6 +99,26 @@ export function Sidebar({
         </div>
 
         <nav className="session-list" aria-label="OpenCode sessions">
+          {sessions.length > 0 && (
+            <button
+              type="button"
+              className={`session-item session-all ${viewMode === 'all' ? 'active' : ''}`}
+              onClick={() => {
+                onSelectAll()
+                onClose()
+              }}
+            >
+              <span className="all-icon">
+                <Layers size={14} />
+              </span>
+              <span className="session-copy">
+                <span className="session-title">All sessions</span>
+                <span className="session-path">
+                  {sessions.length} sessions · aggregate feed
+                </span>
+              </span>
+            </button>
+          )}
           {sessions.length === 0 && (
             <div className="session-empty">
               No recent sessions. Start OpenCode in a terminal and refresh.
@@ -104,7 +128,7 @@ export function Sidebar({
             <div className="session-empty">No sessions match “{query.trim()}”.</div>
           )}
           {filteredSessions.map((session) => {
-            const active = session.id === selectedId
+            const active = viewMode === 'session' && session.id === selectedId
             return (
               <button
                 key={session.id}
