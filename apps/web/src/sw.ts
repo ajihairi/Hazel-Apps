@@ -33,16 +33,7 @@ self.addEventListener('push', (event) => {
     tag: payload.tag || 'hazel',
     data: { url: payload.url || '/' },
   }
-  event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      const visible = windows.some(
-        (client) => (client as WindowClient).visibilityState === 'visible',
-      )
-      if (visible) return
-      await self.registration.showNotification(title, options)
-    })(),
-  )
+  event.waitUntil(self.registration.showNotification(title, options))
 })
 
 self.addEventListener('notificationclick', (event) => {
