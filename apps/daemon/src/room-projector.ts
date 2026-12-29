@@ -9,6 +9,7 @@ interface ActiveTurn {
   openCodeMessageId: string | null;
   startedAt: number;
   assistantMessageId: string | null;
+  assistantMessageIds: Set<string>;
   parts: TurnPart[];
 }
 
@@ -43,7 +44,7 @@ function toolPart(part: Record<string, unknown>, fallbackId: string): ActivityPa
 
 export class RoomProjector {
   private readonly seenEventIds = new Set<string>();
-  private readonly activeTurns = new Map<string, ActiveTurn>();
+  private readonly activeTurns = new Map<string, ActiveTurn[]>();
 
   constructor(
     private readonly store: RoomStore,
@@ -58,14 +59,50 @@ export class RoomProjector {
     openCodeMessageId: string | null;
     startedAt: number;
   }): void {
-    this.activeTurns.set(input.sessionId, {
+    const turns = this.activeTurns.get(input.sessionId) ?? [];
+    turns.push({
       sessionId: input.sessionId,
       userMessageId: input.userMessageId,
       openCodeMessageId: input.openCodeMessageId,
       startedAt: input.startedAt,
       assistantMessageId: null,
+      assistantMessageIds: new Set(),
       parts: [],
     });
+    this.activeTurns.set(input.sessionId, turns);
+  }
+
+  private turnForEvent(
+    sessionId: string,
+    data: Record<string, unknown>,
+    eventCreated: number,
+  ): ActiveTurn | undefined {
+    const turns = this.activeTurns.get(sessionId);
+    if (!turns || turns.length === 0) return undefined;
+    const assistantId = asString(data.assistantMessageID);
+    if (assistantId) {
+      const matched = turns.find((turn) => turn.assistantMessageIds.has(assistantId));
+      if (matched) return matched;
+      const eligible = turns.filter((turn) => eventCreated >= turn.startedAt);
+      const candidates = eligible.length > 0 ? eligible : turns;
+      const target = candidates.find((turn) => turn.assistantMessageIds.size === 0) ?? candidates[candidates.length - 1];
+      target.assistantMessageIds.add(assistantId);
+      return target;
+    }
+    return turns[0];
+  }
+
+  private finishTurn(sessionId: string, turn: ActiveTurn, createdAt: number, status: MessageStatus): void {
+    const turns = this.activeTurns.get(sessionId);
+    if (turns) {
+      const index = turns.indexOf(turn);
+      if (index >= 0) turns.splice(index, 1);
+      if (turns.length === 0) this.activeTurns.delete(sessionId);
+    }
+    const userStatus: MessageStatus = status === "completed" ? "completed" : "failed";
+    const user = this.store.updateMessage(turn.userMessageId, { status: userStatus });
+    if (user) this.hub.publish({ type: "room.message.upserted", message: user });
+    this.persist(turn, createdAt, status);
   }
 
   handleEvent(event: OpenCodeEvent): void {
@@ -81,10 +118,34 @@ export class RoomProjector {
     const data = event.data ?? {};
     const sessionID = asString(data.sessionID);
     if (!sessionID) return;
-    const turn = this.activeTurns.get(sessionID);
-    if (!turn) return;
+    const createdAt = event.created || Date.now();
 
-    const createdAt = event.created || turn.startedAt;
+    if (event.type === "session.idle") {
+      const turns = this.activeTurns.get(sessionID) ?? [];
+      this.activeTurns.delete(sessionID);
+      for (const turn of turns) this.finishTurn(sessionID, turn, createdAt, "completed");
+      return;
+    }
+
+    if (
+      event.type === "session.execution.succeeded" ||
+      event.type === "session.execution.failed" ||
+      event.type === "session.execution.interrupted"
+    ) {
+      const turns = this.activeTurns.get(sessionID);
+      const turn = turns?.[0];
+      if (!turn) return;
+      this.finishTurn(
+        sessionID,
+        turn,
+        createdAt,
+        event.type === "session.execution.succeeded" ? "completed" : "failed",
+      );
+      return;
+    }
+
+    const turn = this.turnForEvent(sessionID, data, createdAt);
+    if (!turn) return;
 
     switch (event.type) {
       case "session.text.delta": {
@@ -143,17 +204,6 @@ export class RoomProjector {
         this.persist(turn, createdAt, "running");
         break;
       }
-      case "session.execution.succeeded": {
-        this.activeTurns.delete(sessionID);
-        this.persist(turn, createdAt, "completed");
-        break;
-      }
-      case "session.execution.failed":
-      case "session.execution.interrupted": {
-        this.activeTurns.delete(sessionID);
-        this.persist(turn, createdAt, "failed");
-        break;
-      }
       default:
         // reasoning and unknown events never reach the room
         break;
@@ -178,7 +228,8 @@ export class RoomProjector {
   }
 
   async resyncActiveTurn(sessionId: string): Promise<void> {
-    const turn = this.activeTurns.get(sessionId);
+    const turns = this.activeTurns.get(sessionId);
+    const turn = turns?.[turns.length - 1];
     if (!turn) return;
     const raw = await this.adapter.listMessages(sessionId);
 
@@ -187,7 +238,11 @@ export class RoomProjector {
     for (const item of raw) {
       const message = asRecord(item);
       const info = asRecord(message.info);
-      const role = asString(message.role) ?? asString(info.role);
+      const role =
+        asString(message.role) ??
+        asString(message.type) ??
+        asString(info.role) ??
+        asString(info.type);
       const time = asRecord(message.time ?? info.time);
       const created = typeof time.created === "number" ? time.created : 0;
 
@@ -230,10 +285,10 @@ export class RoomProjector {
   }
 
   hasActiveTurn(sessionId: string): boolean {
-    return this.activeTurns.has(sessionId);
+    return (this.activeTurns.get(sessionId)?.length ?? 0) > 0;
   }
 
   activeSessionIds(): string[] {
-    return [...this.activeTurns.keys()];
+    return [...this.activeTurns.keys()].filter((sessionId) => this.hasActiveTurn(sessionId));
   }
 }

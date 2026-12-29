@@ -33,7 +33,29 @@ test("groups multiple assistant messages and tool activity into one turn, ignore
   const assistant = projector.listMessages().find((m) => m.role === "assistant");
   expect(assistant?.status).toBe("completed");
   expect(assistant?.parts?.map((p) => (p.kind === "text" ? p.text : `${p.name}:${p.state}`))).toEqual(["Hel", "bash:completed", "Done"]);
+  expect(store.listMessages().find((m) => m.id === user.id)?.status).toBe("completed");
   expect(projector.hasActiveTurn("s1")).toBe(false);
+});
+
+test("overlapping prompts do not swallow each other's assistant text", () => {
+  const { store, projector } = setup();
+  const first = store.createUserMessage({ clientMessageId: "c1", sessionId: "s1", sessionTitle: "One", text: "first", openCodeMessageId: "u1", createdAt: 10 });
+  const second = store.createUserMessage({ clientMessageId: "c2", sessionId: "s1", sessionTitle: "One", text: "second", openCodeMessageId: "u2", createdAt: 20 });
+  projector.registerPrompt({ userMessageId: first.id, sessionId: "s1", openCodeMessageId: "u1", startedAt: 10 });
+  projector.registerPrompt({ userMessageId: second.id, sessionId: "s1", openCodeMessageId: "u2", startedAt: 20 });
+
+  projector.handleEvent({ id: "e1", type: "session.tool.input.started", created: 11, data: { sessionID: "s1", assistantMessageID: "a1", id: "t1", name: "shell" } });
+  projector.handleEvent({ id: "e2", type: "session.text.delta", created: 12, data: { sessionID: "s1", assistantMessageID: "a1", ordinal: 0, delta: "old reply" } });
+  projector.handleEvent({ id: "e3", type: "session.execution.interrupted", created: 13, data: { sessionID: "s1" } });
+  projector.handleEvent({ id: "e4", type: "session.text.delta", created: 21, data: { sessionID: "s1", assistantMessageID: "a2", ordinal: 0, delta: "new reply" } });
+  projector.handleEvent({ id: "e5", type: "session.execution.succeeded", created: 22, data: { sessionID: "s1" } });
+
+  const assistants = projector.listMessages().filter((m) => m.role === "assistant");
+  expect(assistants).toHaveLength(2);
+  expect(assistants[0]?.parts?.some((p) => p.kind === "text" && p.text === "old reply")).toBe(true);
+  expect(assistants[1]?.parts?.some((p) => p.kind === "text" && p.text === "new reply")).toBe(true);
+  expect(assistants[1]?.status).toBe("completed");
+  expect(store.listMessages().find((m) => m.id === second.id)?.status).toBe("completed");
 });
 
 test("text ended replaces delta text, tool failure sets failed, reasoning events ignored", () => {

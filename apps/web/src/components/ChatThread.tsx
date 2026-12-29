@@ -27,10 +27,14 @@ export function ChatThread({
     () => new Map(sessions.map((session) => [session.id, session.status])),
     [sessions],
   )
+  const lastMessage = messages[messages.length - 1]
+  const lastTurnActive =
+    lastMessage?.status === 'queued' ||
+    (lastMessage?.role === 'assistant' && lastMessage.status === 'running')
   const thinking =
-    messages.some((message) => message.status === 'running' || message.status === 'queued') ||
+    lastTurnActive ||
     (viewMode === 'all'
-      ? messages.some((message) => statusBySession.get(message.sessionId) === 'running')
+      ? sessions.some((session) => session.status === 'running')
       : selectedSessionId !== null && statusBySession.get(selectedSessionId) === 'running')
 
   useEffect(() => {
