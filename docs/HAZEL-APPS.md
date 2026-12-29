@@ -108,7 +108,8 @@ Vite + React + TypeScript, installable PWA (`vite-plugin-pwa`).
   - Audio: inline player
   - Generic files: download card
 - **Permissions** — cards for any pending request across sessions; Allow once / Always / Deny; persists until resolved in PWA or OpenCode TUI
-- **Top bar** — hamburger (mobile), current session title + status dot + updated time, connection pill (`live` / `reconnecting` / `demo`), settings gear
+- **Top bar** — hamburger (mobile), current session title + status dot + updated time, context usage meter (`CTX 76%` + bar + compaction trigger; warns near/critical), connection pill (`live` / `reconnecting` / `demo`), settings gear. Sticky at top; viewport height tracks `visualViewport` so it stays visible when iOS keyboard opens.
+- **Composer** — Enter inserts newline; `Ctrl/⌘+Enter` sends; send button too.
 - **Settings overlay** — solid dark panel above chat: connection state, daemon URL, paired device state, `Reconnect stream`, `Disconnect device` / `Exit demo`
 - **PWA behavior** — service worker precaches app shell only, never `/api/*`; auto-reloads on new service worker; auto update check on visibility; iOS standalone safe-area support; pinch-zoom disabled.
 
@@ -359,7 +360,8 @@ PWA ChatShell
 | `GET` | `/api/health` | public | `{ ok, opencodeConnected }` |
 | `POST` | `/api/pair` | public | `{ code }` → `{ token }`; 403 if Remote Mode off, 401 invalid/expired/reused |
 | `GET` | `/api/uploads/:id?k=` | signed key | media stream; Range 206; no bearer |
-| `GET` | `/api/sessions` | device or admin bearer | `{ data: SessionSummary[] }` sorted updatedAt desc, limited recent? (currently service list sorted) |
+| `GET` | `/api/sessions` | device or admin bearer | `{ data: SessionSummary[] }` sorted updatedAt desc |
+| `GET` | `/api/sessions/:sessionId/context` | device or admin bearer | `{ data: ContextUsage \| null }` — `{ used, limit, percent, compactionTrigger, compactionTriggerPercent, compacted, compactionCount }` |
 | `GET` | `/api/room/messages` | device or admin bearer | `{ messages, permissions }` |
 | `POST` | `/api/room/messages` | device or admin bearer | body `{ sessionId, text, clientMessageId, attachments? }` → 201 new / 200 duplicate; failed existing can retry |
 | `POST` | `/api/uploads` | device bearer? (auth) | multipart field `file` → `{ attachment }` (20 MB max) |
@@ -583,7 +585,7 @@ EOF
 
 | Area | Command | Current result |
 |---|---|---|
-| Daemon | `cd apps/daemon && bun test && bunx tsc --noEmit` | **43 tests pass**, tsc clean |
+| Daemon | `cd apps/daemon && bun test && bunx tsc --noEmit` | **44 tests pass**, tsc clean |
 | Monitor | `DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer swift test --package-path apps/monitor` | **83 tests pass** |
 | Monitor app bundle | `bash apps/monitor/scripts/build-app.sh` + `plutil -lint` + `codesign --verify --deep --strict` | Build OK, plist OK, codesign valid |
 | PWA | `cd apps/web && bun run test && bun run build` | **3 tests pass**, build + PWA artifacts OK |

@@ -47,6 +47,17 @@ export interface RoomMessage {
   openCodeMessageId?: string | null
 }
 
+export interface ContextUsage {
+  sessionId: string
+  used: number
+  limit: number
+  percent: number
+  compactionTrigger: number
+  compactionTriggerPercent: number
+  compacted: boolean
+  compactionCount: number
+}
+
 export interface PermissionItem {
   id: string
   sessionId: string

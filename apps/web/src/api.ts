@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  ContextUsage,
   HealthResponse,
   PermissionItem,
   RoomMessage,
@@ -23,6 +24,7 @@ export interface HazelApi {
   health(): Promise<HealthResponse>
   pair(code: string): Promise<{ token: string }>
   getSessions(): Promise<SessionSummary[]>
+  getContextUsage(sessionId: string): Promise<ContextUsage | null>
   getRoom(): Promise<RoomSnapshot>
   sendMessage(input: SendMessageInput): Promise<RoomMessage>
   upload(file: File): Promise<Attachment>
@@ -124,6 +126,12 @@ export function createApi({
       const response = await request('/api/sessions')
       const body = (await response.json()) as { data: SessionSummary[] }
       return body.data
+    },
+
+    async getContextUsage(sessionId) {
+      const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`)
+      const body = (await response.json()) as { data: ContextUsage | null }
+      return body.data ?? null
     },
 
     async getRoom() {

@@ -1,6 +1,7 @@
 import { OpenCode } from "@opencode/client";
 import { Service } from "@opencode/client/service";
 import type {
+  ContextUsage,
   OpenCodeEvent,
   OpenCodePromptFile,
   OpenCodePromptResult,
@@ -26,6 +27,35 @@ export interface OpenCodeAdapter {
   replyPermission(input: { sessionID: string; requestID: string; decision: "once" | "always" | "reject" }): Promise<void>;
   listMessages(sessionID: string): Promise<Array<Record<string, unknown>>>;
   subscribe(signal: AbortSignal): AsyncIterable<OpenCodeEvent>;
+  getContextUsage?(sessionID: string): Promise<ContextUsage | null>;
+}
+
+interface RawContextUsage {
+  estimatedTotal?: number;
+  compacted?: boolean;
+  compactionCount?: number;
+  window?: {
+    measured?: number;
+    limit?: number;
+    compactionTrigger?: number;
+  };
+}
+
+export function normalizeContextUsage(sessionID: string, raw: RawContextUsage | null | undefined): ContextUsage | null {
+  const limit = raw?.window?.limit ?? 0;
+  if (!raw || limit <= 0) return null;
+  const used = Math.max(raw.estimatedTotal ?? 0, raw.window?.measured ?? 0);
+  const trigger = raw.window?.compactionTrigger ?? Math.round(limit * 0.85);
+  return {
+    sessionId: sessionID,
+    used,
+    limit,
+    percent: Math.min(100, Math.round((used / limit) * 100)),
+    compactionTrigger: trigger,
+    compactionTriggerPercent: Math.min(100, Math.round((trigger / limit) * 100)),
+    compacted: Boolean(raw.compacted),
+    compactionCount: raw.compactionCount ?? 0,
+  };
 }
 
 interface RawSession {
@@ -73,6 +103,7 @@ export interface TestOpenCodeClient {
   event?: {
     subscribe?: (options?: { signal?: AbortSignal }) => AsyncIterable<Record<string, unknown>>;
   };
+  contextUsage?: (input: { sessionID: string }) => Promise<RawContextUsage>;
 }
 
 function mapPermission(raw: RawPermission): PermissionItem {
@@ -131,6 +162,14 @@ export function createAdapterForTest(client: TestOpenCodeClient): OpenCodeAdapte
       const result = await (client.message?.list?.({ sessionID }) ?? Promise.resolve([]));
       if (Array.isArray(result)) return result;
       return result?.data ?? [];
+    },
+    async getContextUsage(sessionID) {
+      if (!client.contextUsage) return null;
+      try {
+        return normalizeContextUsage(sessionID, await client.contextUsage({ sessionID }));
+      } catch {
+        return null;
+      }
     },
     async *subscribe(signal) {
       if (!client.event?.subscribe) throw new OpenCodeUnavailableError("event stream unavailable");
@@ -216,6 +255,15 @@ export function createLiveAdapter(): OpenCodeAdapter {
       const current = requireClient();
       const result = await current.message.list({ sessionID });
       return (result?.data ?? []) as unknown as Array<Record<string, unknown>>;
+    },
+    async getContextUsage(sessionID) {
+      const current = requireClient();
+      try {
+        const raw = await current.experimental.session.contextUsage({ sessionID });
+        return normalizeContextUsage(sessionID, raw as unknown as RawContextUsage);
+      } catch {
+        return null;
+      }
     },
     async *subscribe(signal) {
       const current = requireClient();

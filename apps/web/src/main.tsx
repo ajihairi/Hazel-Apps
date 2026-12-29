@@ -39,6 +39,26 @@ if ('serviceWorker' in navigator) {
   })
 }
 
+function syncVisualViewport() {
+  const root = document.documentElement
+  const viewport = window.visualViewport
+  const apply = () => {
+    const height = viewport?.height ?? window.innerHeight
+    root.style.setProperty('--app-height', `${Math.round(height)}px`)
+  }
+  apply()
+  window.addEventListener('resize', apply)
+  window.addEventListener('orientationchange', apply)
+  viewport?.addEventListener('resize', apply)
+  viewport?.addEventListener('scroll', () => {
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      window.scrollTo(0, 0)
+    }
+  })
+}
+
+syncVisualViewport()
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

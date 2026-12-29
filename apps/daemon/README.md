@@ -77,6 +77,7 @@ Pairing flow:
 - `GET /api/health` → `{ ok, opencodeConnected }` (public)
 - `POST /api/pair` `{ code }` → `{ token }` (`403` Remote Mode off, `401` bad/expired/reused code)
 - `GET /api/sessions` → `{ data: SessionSummary[] }`
+- `GET /api/sessions/:sessionId/context` → `{ data: ContextUsage | null }` (used/Limit/percent/compaction trigger from OpenCode context usage)
 - `GET /api/room/messages` → `{ messages, permissions }`
 - `POST /api/room/messages` `{ sessionId, text, clientMessageId, attachments? }` → `201 { message }`; same `clientMessageId` returns `200 { message }` without reprompting OpenCode
 - `POST /api/uploads` multipart field `file` → `201 { attachment }` (20 MB max)

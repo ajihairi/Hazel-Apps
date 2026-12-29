@@ -1,6 +1,7 @@
 import type { HazelApi } from './api'
 import type {
   Attachment,
+  ContextUsage,
   HealthResponse,
   PermissionItem,
   RoomMessage,
@@ -235,6 +236,25 @@ export function createDemoApi(): HazelApi {
 
     async getSessions() {
       return clone([...sessions].sort((a, b) => b.updatedAt - a.updatedAt))
+    },
+
+    async getContextUsage(sessionId): Promise<ContextUsage | null> {
+      const session = sessions.find((item) => item.id === sessionId)
+      if (!session) return null
+      const count = messages.filter((message) => message.sessionId === sessionId).length
+      const limit = 1_000_000
+      const compactionTrigger = 850_000
+      const used = Math.min(limit, 248_000 + count * 28_000)
+      return {
+        sessionId,
+        used,
+        limit,
+        percent: Math.round((used / limit) * 100),
+        compactionTrigger,
+        compactionTriggerPercent: Math.round((compactionTrigger / limit) * 100),
+        compacted: false,
+        compactionCount: 0,
+      }
     },
 
     async getRoom(): Promise<RoomSnapshot> {

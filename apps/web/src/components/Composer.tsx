@@ -227,7 +227,7 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
             onKeyDown={(event) => {
               if (
                 event.key === 'Enter' &&
-                !event.shiftKey &&
+                (event.metaKey || event.ctrlKey) &&
                 !event.nativeEvent.isComposing
               ) {
                 event.preventDefault()
@@ -258,7 +258,7 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
               'No session selected'
             )}
           </span>
-          <span className="composer-hint">Enter to send · Shift+Enter newline · paste or drop files</span>
+          <span className="composer-hint">Enter new line · Ctrl/⌘+Enter send · paste or drop files</span>
         </div>
       </div>
     </div>

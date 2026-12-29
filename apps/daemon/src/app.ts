@@ -19,7 +19,9 @@ import { MAX_UPLOAD_BYTES, type UploadStore, UploadTooLargeError } from "./uploa
 
 export interface AppDeps {
   auth: AuthStore;
-  coordinator: Pick<Coordinator, "isConnected" | "sendMessage" | "replyPermission">;
+  coordinator: Pick<Coordinator, "isConnected" | "sendMessage" | "replyPermission"> & {
+    getContextUsage?: Coordinator["getContextUsage"];
+  };
   monitor: Pick<SessionMonitor, "getSessions" | "getPermissions">;
   projector: Pick<RoomProjector, "listMessages">;
   hub: Pick<EventHub, "subscribe">;
@@ -152,6 +154,15 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.get("/api/sessions", (c) => c.json({ data: deps.monitor.getSessions() }));
+
+  app.get("/api/sessions/:sessionId/context", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!sessionId) return c.json({ error: "sessionId required" }, 400);
+    const data = deps.coordinator.getContextUsage
+      ? await deps.coordinator.getContextUsage(sessionId)
+      : null;
+    return c.json({ data });
+  });
 
   app.get("/api/room/messages", (c) =>
     c.json({

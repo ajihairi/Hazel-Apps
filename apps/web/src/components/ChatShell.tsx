@@ -5,6 +5,7 @@ import { formatRelative } from '../lib/format'
 import { getLastSessionId, getToken, setLastSessionId } from '../storage'
 import type {
   Attachment,
+  ContextUsage,
   PermissionItem,
   RoomMessage,
   RoomSnapshot,
@@ -53,6 +54,7 @@ export function ChatShell({
   const [viewMode, setViewMode] = useState<'all' | 'session'>('session')
   const [messages, setMessages] = useState<RoomMessage[]>([])
   const [permissions, setPermissions] = useState<PermissionItem[]>([])
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null)
   const [connected, setConnected] = useState(demo)
   const [error, setError] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -62,6 +64,9 @@ export function ChatShell({
     null,
   )
   const failedPayloads = useRef(new Map<string, { input: SendMessageInput; tempId: string }>())
+  const lastMessageSignature = messages.length
+    ? `${messages[messages.length - 1]?.id}:${messages[messages.length - 1]?.status}`
+    : ''
 
   const applyEvent = useCallback((event: ServerEvent) => {
     switch (event.type) {
@@ -174,6 +179,28 @@ export function ChatShell({
       controller?.abort()
     }
   }, [api, applyEvent, onUnauthorized, reconnectNonce])
+
+  useEffect(() => {
+    if (viewMode !== 'session' || !selectedId) {
+      setContextUsage(null)
+      return
+    }
+    let disposed = false
+    const load = async () => {
+      try {
+        const usage = await api.getContextUsage(selectedId)
+        if (!disposed) setContextUsage(usage)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) onUnauthorized()
+      }
+    }
+    void load()
+    const timer = window.setInterval(load, 7000)
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+    }
+  }, [api, selectedId, viewMode, lastMessageSignature, onUnauthorized])
 
   const selectedSession = useMemo(
     () => sessions.find((session) => session.id === selectedId) ?? null,
@@ -358,6 +385,7 @@ export function ChatShell({
             )}
           </div>
           <div className="topbar-actions">
+            {viewMode === 'session' && contextUsage && <ContextMeter usage={contextUsage} />}
             <div className={`topbar-connection ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
               {demo ? <Radio size={12} /> : connected ? <Radio size={12} /> : <WifiOff size={12} />}
               {demo ? 'demo' : connected ? 'live' : 'reconnecting'}
@@ -465,6 +493,34 @@ export function ChatShell({
           onClose={() => setLightbox(null)}
         />
       )}
+    </div>
+  )
+}
+
+function ContextMeter({ usage }: { usage: ContextUsage }) {
+  const near = usage.percent >= usage.compactionTriggerPercent - 7
+  const critical = usage.percent >= usage.compactionTriggerPercent
+  const level = critical ? 'critical' : near ? 'near' : 'ok'
+  const formatTokens = (value: number) =>
+    value >= 1_000_000
+      ? `${(value / 1_000_000).toFixed(1)}M`
+      : `${Math.round(value / 1000)}k`
+  return (
+    <div
+      className={`context-meter ${level}`}
+      title={`Context ${formatTokens(usage.used)} / ${formatTokens(usage.limit)} tokens · ${usage.percent}% used · compacts at ${usage.compactionTriggerPercent}% (${formatTokens(usage.compactionTrigger)})`}
+      aria-label={`Context usage ${usage.percent} percent${critical ? ', compaction threshold reached' : ''}`}
+    >
+      <span className="context-label">CTX</span>
+      <span className="context-value">{usage.percent}%</span>
+      <span className="context-bar" aria-hidden="true">
+        <span className="context-fill" style={{ width: `${Math.min(usage.percent, 100)}%` }} />
+        <span
+          className="context-trigger-mark"
+          style={{ left: `${Math.min(usage.compactionTriggerPercent, 100)}%` }}
+        />
+      </span>
+      {critical && <span className="context-warn">compact</span>}
     </div>
   )
 }

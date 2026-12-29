@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createAdapterForTest, OpenCodeUnavailableError } from "./opencode";
+import { createAdapterForTest, normalizeContextUsage, OpenCodeUnavailableError } from "./opencode";
 
 test("normalize sessions sorts by updated and marks active as running", async () => {
   const adapter = createAdapterForTest({
@@ -84,6 +84,26 @@ test("prompt, permission reply/list, messages, and event subscription delegate c
   expect(events).toEqual([
     { id: "e1", type: "session.execution.started", created: 10, data: { sessionID: "s1" } },
   ]);
+});
+
+test("normalizeContextUsage computes percent and compaction trigger", () => {
+  const usage = normalizeContextUsage("s1", {
+    estimatedTotal: 760_000,
+    window: { measured: 748_000, limit: 1_000_000, compactionTrigger: 850_000 },
+    compacted: false,
+    compactionCount: 2,
+  });
+  expect(usage).toEqual({
+    sessionId: "s1",
+    used: 760_000,
+    limit: 1_000_000,
+    percent: 76,
+    compactionTrigger: 850_000,
+    compactionTriggerPercent: 85,
+    compacted: false,
+    compactionCount: 2,
+  });
+  expect(normalizeContextUsage("s1", { window: { limit: 0 } })).toBeNull();
 });
 
 test("live adapter throws typed unavailable error when discovery fails", async () => {

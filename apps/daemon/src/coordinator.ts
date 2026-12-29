@@ -202,6 +202,15 @@ export class Coordinator {
     });
   }
 
+  async getContextUsage(sessionId: string): Promise<import("./types").ContextUsage | null> {
+    if (!this.adapter.getContextUsage) return null;
+    try {
+      return await this.adapter.getContextUsage(sessionId);
+    } catch {
+      return null;
+    }
+  }
+
   private async runLoop(signal: AbortSignal): Promise<void> {
     let attempt = 0;
     while (!signal.aborted) {
