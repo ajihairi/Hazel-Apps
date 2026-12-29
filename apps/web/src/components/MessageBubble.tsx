@@ -79,6 +79,9 @@ export function MessageBubble({
   const hasStructuredText = isAssistant && textParts.some((part) => part.text.trim().length > 0)
   const text = message.text?.trim() ?? ''
   const hasReplyText = hasStructuredText || text.length > 0
+  const hasRunningActivity = activityParts.some((part) => part.state === 'running')
+  const showStreamCursor =
+    message.status === 'running' && (activityParts.length === 0 || hasRunningActivity)
 
   if (isAssistant && !hasReplyText && attachments.length === 0) {
     if (activityParts.length === 0) return null
@@ -130,8 +133,8 @@ export function MessageBubble({
               ) : (
                 <p className="assistant-text">{text}</p>
               )}
-              {message.status === 'running' && (
-                <span className="stream-cursor" aria-label="Assistant is working" />
+              {showStreamCursor && (
+                <span className="stream-cursor" aria-label="Assistant is streaming" />
               )}
             </div>
             {attachments.length > 0 && (
