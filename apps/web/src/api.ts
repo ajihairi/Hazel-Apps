@@ -1,6 +1,7 @@
 import type {
   Attachment,
   ContextUsage,
+  FileSuggestion,
   HealthResponse,
   PermissionItem,
   RoomMessage,
@@ -27,6 +28,7 @@ export interface HazelApi {
   getSessions(): Promise<SessionSummary[]>
   getContextUsage(sessionId: string): Promise<ContextUsage | null>
   getSuggestions(sessionId: string): Promise<SessionSuggestions>
+  findFiles(sessionId: string, query: string): Promise<FileSuggestion[]>
   getRoom(): Promise<RoomSnapshot>
   sendMessage(input: SendMessageInput): Promise<RoomMessage>
   upload(file: File): Promise<Attachment>
@@ -141,7 +143,15 @@ export function createApi({
         `/api/sessions/${encodeURIComponent(sessionId)}/suggestions`,
       )
       const body = (await response.json()) as { data?: SessionSuggestions }
-      return body.data ?? { commands: [], agents: [] }
+      return body.data ?? { commands: [], agents: [], skills: [] }
+    },
+
+    async findFiles(sessionId, query) {
+      const response = await request(
+        `/api/sessions/${encodeURIComponent(sessionId)}/files?q=${encodeURIComponent(query)}`,
+      )
+      const body = (await response.json()) as { data?: FileSuggestion[] }
+      return body.data ?? []
     },
 
     async getRoom() {

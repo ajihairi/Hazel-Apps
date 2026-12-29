@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { EventHub } from "./event-hub";
 import type { OpenCodeAdapter, OpenCodePromptFile } from "./opencode";
@@ -8,9 +10,12 @@ import type {
   AgentSuggestion,
   Attachment,
   CommandSuggestion,
+  FileSuggestion,
   OpenCodePromptAgent,
+  OpenCodePromptSkill,
   RoomMessage,
   SessionSuggestions,
+  SkillSuggestion,
 } from "./types";
 import type { UploadStore } from "./uploads";
 
@@ -44,6 +49,13 @@ export class EmptyMessageError extends Error {
   }
 }
 
+export class CommandUnavailableError extends Error {
+  constructor(name: string) {
+    super(`/${name} is only available in the terminal TUI`);
+    this.name = "CommandUnavailableError";
+  }
+}
+
 export interface CoordinatorDeps {
   adapter: OpenCodeAdapter;
   monitor: SessionMonitor;
@@ -60,25 +72,80 @@ const COMPACT_COMMAND: CommandSuggestion = {
   description: "Compact session context",
 };
 
-function findAgentMentions(text: string, agents: AgentSuggestion[]): OpenCodePromptAgent[] {
-  if (!text.includes("@") || agents.length === 0) return [];
-  const byId = new Map(agents.map((agent) => [agent.id.toLowerCase(), agent]));
-  const byName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent]));
-  const found = new Map<string, OpenCodePromptAgent>();
-  const pattern = /(^|\s)@([A-Za-z0-9][A-Za-z0-9._-]*)/g;
+const TERMINAL_COMMANDS: CommandSuggestion[] = [
+  { name: "new", description: "Start a new session (terminal TUI)", terminalOnly: true },
+  { name: "sessions", description: "Switch session (terminal TUI)", terminalOnly: true },
+  { name: "models", description: "Choose model (terminal TUI)", terminalOnly: true },
+  { name: "model", description: "Set model (terminal TUI)", terminalOnly: true },
+  { name: "agent", description: "Switch agent (terminal TUI)", terminalOnly: true },
+  { name: "skills", description: "Browse skills (terminal TUI)", terminalOnly: true },
+  { name: "fork", description: "Fork session (terminal TUI)", terminalOnly: true },
+  { name: "export", description: "Export session (terminal TUI)", terminalOnly: true },
+  { name: "editor", description: "Open editor (terminal TUI)", terminalOnly: true },
+  { name: "help", description: "Show commands (terminal TUI)", terminalOnly: true },
+  { name: "exit", description: "Exit OpenCode (terminal TUI)", terminalOnly: true },
+];
+
+interface CollectedMentions {
+  agents: OpenCodePromptAgent[];
+  skills: OpenCodePromptSkill[];
+  files: OpenCodePromptFile[];
+}
+
+function collectMentions(
+  text: string,
+  directory: string,
+  agents: AgentSuggestion[],
+  skills: SkillSuggestion[],
+): CollectedMentions {
+  const result: CollectedMentions = { agents: [], skills: [], files: [] };
+  if (!text.includes("@")) return result;
+  const agentById = new Map(agents.map((agent) => [agent.id.toLowerCase(), agent]));
+  const agentByName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent]));
+  const skillById = new Map(skills.map((skill) => [skill.id.toLowerCase(), skill]));
+  const skillByName = new Map(skills.map((skill) => [skill.name.toLowerCase(), skill]));
+  const seenAgents = new Set<string>();
+  const seenSkills = new Set<string>();
+  const seenFiles = new Set<string>();
+  const baseDir = directory ? resolve(directory) : "";
+  const pattern = /(^|\s)@([^\s@]+)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(text)) !== null) {
-    const token = match[2];
-    const agent = byId.get(token.toLowerCase()) ?? byName.get(token.toLowerCase());
-    if (!agent || found.has(agent.id)) continue;
+    const token = match[2].replace(/[.,;:!?)]+$/, "");
+    if (!token) continue;
     const start = match.index + match[1].length;
     const end = start + token.length + 1;
-    found.set(agent.id, {
-      name: agent.id,
-      mention: { start, end, text: `@${token}` },
-    });
+    const mention = { start, end, text: `@${token}` };
+    const key = token.toLowerCase();
+    const agent = agentById.get(key) ?? agentByName.get(key);
+    if (agent) {
+      if (!seenAgents.has(agent.id)) {
+        seenAgents.add(agent.id);
+        result.agents.push({ name: agent.id, mention });
+      }
+      continue;
+    }
+    const skill = skillById.get(key) ?? skillByName.get(key);
+    if (skill) {
+      if (!seenSkills.has(skill.id)) {
+        seenSkills.add(skill.id);
+        result.skills.push({ id: skill.id, mention });
+      }
+      continue;
+    }
+    if (!baseDir) continue;
+    const candidate = resolve(baseDir, token);
+    if (!candidate.startsWith(`${baseDir}${sep}`) || !existsSync(candidate)) continue;
+    if (seenFiles.has(candidate)) continue;
+    seenFiles.add(candidate);
+    result.files.push({ uri: pathToFileURL(candidate).href, name: token, mention });
   }
-  return [...found.values()];
+  return result;
+}
+
+function mergeFiles(base: OpenCodePromptFile[], extra: OpenCodePromptFile[]): OpenCodePromptFile[] {
+  const seen = new Set(base.map((file) => file.uri));
+  return [...base, ...extra.filter((file) => !seen.has(file.uri))];
 }
 
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -209,32 +276,49 @@ export class Coordinator {
           const commands = await this.listCommands(session.directory);
           if (commands.some((command) => command.name === name)) commandName = name;
         }
+        if (!commandName && TERMINAL_COMMANDS.some((command) => command.name === name)) {
+          throw new CommandUnavailableError(name);
+        }
       }
 
       let openCodeMessageId: string | null = null;
       if (commandName === "compact") {
         await this.adapter.compact?.(input.sessionId);
       } else if (commandName) {
-        const agents = commandArgs.includes("@")
-          ? findAgentMentions(commandArgs, await this.listAgents(session.directory))
-          : [];
+        const mentions = commandArgs.includes("@")
+          ? collectMentions(
+              commandArgs,
+              session.directory,
+              await this.listAgents(session.directory),
+              await this.listSkills(session.directory),
+            )
+          : { agents: [], skills: [], files: [] };
+        const commandFiles = mergeFiles(files, mentions.files);
         await this.adapter.command?.({
           sessionID: input.sessionId,
           name: commandName,
           text: commandArgs,
-          ...(files.length > 0 ? { files } : {}),
-          ...(agents.length > 0 ? { agents } : {}),
+          ...(commandFiles.length > 0 ? { files: commandFiles } : {}),
+          ...(mentions.agents.length > 0 ? { agents: mentions.agents } : {}),
+          ...(mentions.skills.length > 0 ? { skills: mentions.skills } : {}),
         });
       } else {
-        const agents = text.includes("@")
-          ? findAgentMentions(text, await this.listAgents(session.directory))
-          : [];
+        const mentions = text.includes("@")
+          ? collectMentions(
+              text,
+              session.directory,
+              await this.listAgents(session.directory),
+              await this.listSkills(session.directory),
+            )
+          : { agents: [], skills: [], files: [] };
+        const promptFiles = mergeFiles(files, mentions.files);
         const result = await this.adapter.prompt({
           sessionID: input.sessionId,
           text,
           id: promptId,
-          ...(files.length > 0 ? { files } : {}),
-          ...(agents.length > 0 ? { agents } : {}),
+          ...(promptFiles.length > 0 ? { files: promptFiles } : {}),
+          ...(mentions.agents.length > 0 ? { agents: mentions.agents } : {}),
+          ...(mentions.skills.length > 0 ? { skills: mentions.skills } : {}),
         });
         openCodeMessageId = result.id;
       }
@@ -262,14 +346,29 @@ export class Coordinator {
   async getSuggestions(sessionId: string): Promise<SessionSuggestions> {
     const session = this.monitor.getSessions().find((item) => item.id === sessionId);
     if (!session) throw new SessionNotFoundError(sessionId);
-    const [commands, agents] = await Promise.all([
+    const [commands, agents, skills] = await Promise.all([
       this.listCommands(session.directory),
       this.listAgents(session.directory),
+      this.listSkills(session.directory),
     ]);
-    const withCompact = commands.some((command) => command.name === "compact")
-      ? commands
-      : [COMPACT_COMMAND, ...commands];
-    return { commands: withCompact, agents };
+    const builtinNames = new Set([COMPACT_COMMAND.name, ...TERMINAL_COMMANDS.map((command) => command.name)]);
+    const commandList = [
+      COMPACT_COMMAND,
+      ...TERMINAL_COMMANDS,
+      ...commands.filter((command) => !builtinNames.has(command.name)),
+    ];
+    return { commands: commandList, agents, skills };
+  }
+
+  async findFileSuggestions(sessionId: string, query: string): Promise<FileSuggestion[]> {
+    const session = this.monitor.getSessions().find((item) => item.id === sessionId);
+    if (!session) throw new SessionNotFoundError(sessionId);
+    if (!this.adapter.findFiles || query.trim().length < 2) return [];
+    try {
+      return await this.adapter.findFiles(session.directory, query.trim());
+    } catch {
+      return [];
+    }
   }
 
   private async listCommands(directory: string): Promise<CommandSuggestion[]> {
@@ -285,6 +384,15 @@ export class Coordinator {
     if (!this.adapter.listAgents) return [];
     try {
       return await this.adapter.listAgents(directory);
+    } catch {
+      return [];
+    }
+  }
+
+  private async listSkills(directory: string): Promise<SkillSuggestion[]> {
+    if (!this.adapter.listSkills) return [];
+    try {
+      return await this.adapter.listSkills(directory);
     } catch {
       return [];
     }

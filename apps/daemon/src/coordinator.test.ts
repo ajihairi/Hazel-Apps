@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -175,8 +175,45 @@ test("dispatches slash commands and passes agent mentions", async () => {
 
   const suggestions = await coordinator.getSuggestions("s1");
   expect(suggestions.commands[0]?.name).toBe("compact");
-  expect(suggestions.commands[1]?.name).toBe("review");
+  expect(suggestions.commands.some((command) => command.name === "review")).toBe(true);
+  expect(suggestions.commands.some((command) => command.name === "new" && command.terminalOnly)).toBe(true);
   expect(suggestions.agents.map((agent) => agent.id)).toEqual(["plan"]);
+});
+
+test("mentions resolve agents, skills, and local files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hazel-mention-"));
+  writeFileSync(join(dir, "notes.md"), "hi");
+  const promptInputs: Array<Record<string, unknown>> = [];
+  const adapter = baseAdapter({
+    listSessions: async () => [
+      { id: "s1", title: "One", directory: dir, status: "idle", updatedAt: 10, lastActivity: null },
+    ],
+    listAgents: async () => [],
+    listSkills: async () => [{ id: "opencode", name: "OpenCode", description: null }],
+    prompt: async (input) => {
+      promptInputs.push(input as unknown as Record<string, unknown>);
+      return { id: "om1", sessionID: input.sessionID, time: { created: 1 } };
+    },
+  });
+  const { coordinator } = await setup(adapter);
+  const text = "use @opencode and @notes.md";
+  await coordinator.sendMessage({ sessionId: "s1", text, clientMessageId: "c1" });
+  expect(promptInputs[0]).toMatchObject({
+    skills: [
+      {
+        id: "opencode",
+        mention: { start: text.indexOf("@opencode"), end: text.indexOf("@opencode") + 9, text: "@opencode" },
+      },
+    ],
+    files: [
+      expect.objectContaining({
+        name: "notes.md",
+        mention: { start: text.indexOf("@notes.md"), end: text.indexOf("@notes.md") + 9, text: "@notes.md" },
+      }),
+    ],
+  });
+  const suggestions = await coordinator.getSuggestions("s1");
+  expect(suggestions.skills.map((skill) => skill.id)).toEqual(["opencode"]);
 });
 
 test("prompt failure marks user message failed and rethrows", async () => {

@@ -5,6 +5,7 @@ import type {
   HealthResponse,
   PermissionItem,
   RoomMessage,
+  FileSuggestion,
   RoomSnapshot,
   SendMessageInput,
   ServerEvent,
@@ -262,6 +263,10 @@ export function createDemoApi(): HazelApi {
       return {
         commands: [
           { name: 'compact', description: 'Compact session context' },
+          { name: 'new', description: 'Start a new session (terminal TUI)', terminalOnly: true },
+          { name: 'sessions', description: 'Switch session (terminal TUI)', terminalOnly: true },
+          { name: 'models', description: 'Choose model (terminal TUI)', terminalOnly: true },
+          { name: 'help', description: 'Show commands (terminal TUI)', terminalOnly: true },
           { name: 'init', description: 'Guided AGENTS.md setup' },
           { name: 'review', description: 'Review changes [commit|branch|pr]' },
           { name: 'goal', description: 'Keep working until an objective is met' },
@@ -276,9 +281,33 @@ export function createDemoApi(): HazelApi {
           { id: 'explore', name: 'Explore', description: 'Read-only search agent.', mode: 'subagent' },
           { id: 'general', name: 'General', description: 'General-purpose agent.', mode: 'subagent' },
           { id: 'cavecrew-builder', name: 'builder', description: 'Surgical 1-2 file edits.', mode: 'primary' },
-          { id: 'cavecrew-reviewer', name: 'reviewer', description: 'Focused diff review.', mode: 'subagent' },
+        ],
+        skills: [
+          { id: 'opencode', name: 'OpenCode', description: 'OpenCode usage and configuration' },
+          { id: 'brainstorming', name: 'Brainstorming', description: 'Explore ideas before building' },
+          { id: 'test-driven-development', name: 'TDD', description: 'Test-first implementation' },
+          { id: 'systematic-debugging', name: 'Debugging', description: 'Debug bugs systematically' },
+          { id: 'image', name: 'Image', description: 'Image prompt generation' },
         ],
       }
+    },
+
+    async findFiles(sessionId, query): Promise<FileSuggestion[]> {
+      const session = sessions.find((item) => item.id === sessionId)
+      const root = session?.directory || '/workspace'
+      const q = query.toLowerCase()
+      return [
+        'README.md',
+        'package.json',
+        'docs/HAZEL-APPS.md',
+        'apps/web/src/App.tsx',
+        'apps/web/src/components/Composer.tsx',
+        'apps/web/src/styles.css',
+        'apps/daemon/src/coordinator.ts',
+        'apps/daemon/src/opencode.ts',
+      ]
+        .filter((path) => path.toLowerCase().includes(q))
+        .map((path) => ({ path: `${root}/${path}`, type: 'file' as const }))
     },
 
     async getRoom(): Promise<RoomSnapshot> {

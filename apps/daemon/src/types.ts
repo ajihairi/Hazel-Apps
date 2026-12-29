@@ -52,6 +52,7 @@ export interface RoomMessage {
 export interface CommandSuggestion {
   name: string;
   description?: string | null;
+  terminalOnly?: boolean;
 }
 
 export interface AgentSuggestion {
@@ -61,9 +62,21 @@ export interface AgentSuggestion {
   mode?: string | null;
 }
 
+export interface SkillSuggestion {
+  id: string;
+  name: string;
+  description?: string | null;
+}
+
+export interface FileSuggestion {
+  path: string;
+  type: "file" | "directory";
+}
+
 export interface SessionSuggestions {
   commands: CommandSuggestion[];
   agents: AgentSuggestion[];
+  skills: SkillSuggestion[];
 }
 
 export interface ContextUsage {
@@ -121,10 +134,24 @@ export interface OpenCodePromptFile {
   uri: string;
   name?: string;
   description?: string;
+  mention?: {
+    start: number;
+    end: number;
+    text: string;
+  };
 }
 
 export interface OpenCodePromptAgent {
   name: string;
+  mention?: {
+    start: number;
+    end: number;
+    text: string;
+  };
+}
+
+export interface OpenCodePromptSkill {
+  id: string;
   mention?: {
     start: number;
     end: number;
@@ -138,6 +165,7 @@ export interface OpenCodeCommandInput {
   text: string;
   files?: OpenCodePromptFile[];
   agents?: OpenCodePromptAgent[];
+  skills?: OpenCodePromptSkill[];
 }
 
 export interface OpenCodePromptResult {

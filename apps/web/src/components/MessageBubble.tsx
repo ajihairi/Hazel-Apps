@@ -11,6 +11,7 @@ import { formatClock } from '../lib/format'
 import type { Attachment, RoomMessage, SessionStatus, TurnPart } from '../types'
 import { AttachmentList } from './AttachmentView'
 import { BrandMark } from './BrandMark'
+import { MarkdownText } from './MarkdownText'
 
 interface MessageBubbleProps {
   message: RoomMessage
@@ -125,13 +126,9 @@ export function MessageBubble({
               {hasStructuredText ? (
                 textParts
                   .filter((part) => part.text.trim().length > 0)
-                  .map((part) => (
-                    <p key={part.id} className="assistant-text">
-                      {part.text}
-                    </p>
-                  ))
+                  .map((part) => <MarkdownText key={part.id} text={part.text} />)
               ) : (
-                <p className="assistant-text">{text}</p>
+                <MarkdownText text={text} />
               )}
               {showStreamCursor && (
                 <span className="stream-cursor" aria-label="Assistant is streaming" />

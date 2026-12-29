@@ -2,7 +2,12 @@ import { ArrowUp, FileText, Loader2, Paperclip, RotateCcw, X } from 'lucide-reac
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HazelApi } from '../api'
 import { formatBytes, mediaKind } from '../lib/format'
-import type { Attachment, SessionSuggestions, SessionSummary } from '../types'
+import type {
+  Attachment,
+  FileSuggestion,
+  SessionSuggestions,
+  SessionSummary,
+} from '../types'
 
 type TriggerKind = 'slash' | 'mention'
 
@@ -20,19 +25,27 @@ interface SuggestionItem {
   insert: string
 }
 
-const EMPTY_SUGGESTIONS: SessionSuggestions = { commands: [], agents: [] }
+const EMPTY_SUGGESTIONS: SessionSuggestions = { commands: [], agents: [], skills: [] }
 
 function findTrigger(value: string, caret: number): Trigger | null {
   const before = value.slice(0, caret)
-  const match = /(?:^|\s)([/@])([^\s/@]*)$/.exec(before)
-  if (!match) return null
-  const symbol = match[1]
-  const query = match[2]
-  const start = caret - query.length - 1
+  const mention = /(?:^|\s)@([^\s@]*)$/.exec(before)
+  if (mention) {
+    const query = mention[1]
+    return {
+      kind: 'mention',
+      query: query.toLowerCase(),
+      start: caret - query.length - 1,
+      end: caret,
+    }
+  }
+  const slash = /(?:^|\s)\/([^\s/@]*)$/.exec(before)
+  if (!slash) return null
+  const query = slash[1]
   return {
-    kind: symbol === '/' ? 'slash' : 'mention',
+    kind: 'slash',
     query: query.toLowerCase(),
-    start,
+    start: caret - query.length - 1,
     end: caret,
   }
 }
@@ -58,6 +71,7 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
   const [pending, setPending] = useState<PendingAttachment[]>([])
   const [dragging, setDragging] = useState(false)
   const [suggestions, setSuggestions] = useState<SessionSuggestions>(EMPTY_SUGGESTIONS)
+  const [fileMatches, setFileMatches] = useState<FileSuggestion[]>([])
   const [activeIndex, setActiveIndex] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -87,6 +101,29 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
   }, [api, sessionId])
 
   const trigger = useMemo(() => findTrigger(text, caret), [text, caret])
+
+  useEffect(() => {
+    if (!sessionId || trigger?.kind !== 'mention' || trigger.query.length < 2) {
+      setFileMatches([])
+      return
+    }
+    let disposed = false
+    const timer = window.setTimeout(() => {
+      api
+        .findFiles(sessionId, trigger.query)
+        .then((files) => {
+          if (!disposed) setFileMatches(files)
+        })
+        .catch(() => {
+          if (!disposed) setFileMatches([])
+        })
+    }, 120)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+    }
+  }, [api, sessionId, trigger?.kind, trigger?.query])
+
   const items = useMemo<SuggestionItem[]>(() => {
     if (!trigger) return []
     if (trigger.kind === 'slash') {
@@ -104,21 +141,43 @@ export function Composer({ api, selectedSession, onSend }: ComposerProps) {
           insert: `/${command.name}`,
         }))
     }
-    return suggestions.agents
+    const query = trigger.query
+    const agentItems = suggestions.agents
       .filter(
         (agent) =>
-          !trigger.query ||
-          agent.id.toLowerCase().includes(trigger.query) ||
-          agent.name.toLowerCase().includes(trigger.query) ||
-          (agent.description ?? '').toLowerCase().includes(trigger.query),
+          !query ||
+          agent.id.toLowerCase().includes(query) ||
+          agent.name.toLowerCase().includes(query) ||
+          (agent.description ?? '').toLowerCase().includes(query),
       )
       .map((agent) => ({
-        key: `mention:${agent.id}`,
+        key: `agent:${agent.id}`,
         primary: `@${agent.id}`,
         secondary: [agent.name, agent.description].filter(Boolean).join(' · '),
         insert: `@${agent.id}`,
       }))
-  }, [suggestions, trigger])
+    const skillItems = suggestions.skills
+      .filter(
+        (skill) =>
+          !query ||
+          skill.id.toLowerCase().includes(query) ||
+          skill.name.toLowerCase().includes(query) ||
+          (skill.description ?? '').toLowerCase().includes(query),
+      )
+      .map((skill) => ({
+        key: `skill:${skill.id}`,
+        primary: `@${skill.id}`,
+        secondary: ['skill', skill.description].filter(Boolean).join(' · '),
+        insert: `@${skill.id}`,
+      }))
+    const mentionFileItems = fileMatches.map((file) => ({
+      key: `file:${file.path}`,
+      primary: `@${file.path}`,
+      secondary: file.type,
+      insert: `@${file.path}`,
+    }))
+    return [...agentItems, ...skillItems, ...mentionFileItems]
+  }, [fileMatches, suggestions, trigger])
 
   const suggestionOpen =
     trigger !== null && items.length > 0 && !dismissed && selectedSession !== null

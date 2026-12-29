@@ -4,23 +4,29 @@ import type {
   AgentSuggestion,
   CommandSuggestion,
   ContextUsage,
+  FileSuggestion,
   OpenCodeCommandInput,
   OpenCodeEvent,
   OpenCodePromptAgent,
   OpenCodePromptFile,
   OpenCodePromptResult,
+  OpenCodePromptSkill,
   PermissionItem,
   SessionSummary,
+  SkillSuggestion,
 } from "./types";
 
 export type {
   AgentSuggestion,
   CommandSuggestion,
+  FileSuggestion,
   OpenCodeCommandInput,
   OpenCodeEvent,
   OpenCodePromptAgent,
   OpenCodePromptFile,
   OpenCodePromptResult,
+  OpenCodePromptSkill,
+  SkillSuggestion,
 } from "./types";
 
 export class OpenCodeUnavailableError extends Error {
@@ -40,6 +46,7 @@ export interface OpenCodeAdapter {
     id?: string;
     files?: OpenCodePromptFile[];
     agents?: OpenCodePromptAgent[];
+    skills?: OpenCodePromptSkill[];
   }): Promise<OpenCodePromptResult>;
   listPermissions(): Promise<PermissionItem[]>;
   replyPermission(input: { sessionID: string; requestID: string; decision: "once" | "always" | "reject" }): Promise<void>;
@@ -48,6 +55,8 @@ export interface OpenCodeAdapter {
   getContextUsage?(sessionID: string): Promise<ContextUsage | null>;
   listCommands?(directory: string): Promise<CommandSuggestion[]>;
   listAgents?(directory: string): Promise<AgentSuggestion[]>;
+  listSkills?(directory: string): Promise<SkillSuggestion[]>;
+  findFiles?(directory: string, query: string): Promise<FileSuggestion[]>;
   command?(input: OpenCodeCommandInput): Promise<void>;
   compact?(sessionID: string): Promise<void>;
 }
@@ -116,6 +125,14 @@ interface RawLocationInput {
   location?: { directory?: string };
 }
 
+interface RawSkillList {
+  data: Array<{ id?: string; name?: string; description?: string }>;
+}
+
+interface RawFileList {
+  data: Array<{ path?: string; type?: string }>;
+}
+
 export interface TestOpenCodeClient {
   session?: {
     list?: () => Promise<RawSessionList>;
@@ -126,6 +143,7 @@ export interface TestOpenCodeClient {
       id?: string;
       files?: OpenCodePromptFile[];
       agents?: OpenCodePromptAgent[];
+      skills?: OpenCodePromptSkill[];
     }) => Promise<OpenCodePromptResult>;
     command?: (input: OpenCodeCommandInput) => Promise<void>;
     compact?: (input: { sessionID: string }) => Promise<unknown>;
@@ -135,6 +153,12 @@ export interface TestOpenCodeClient {
   };
   agent?: {
     list?: (input?: RawLocationInput) => Promise<RawAgentList>;
+  };
+  skill?: {
+    list?: (input?: RawLocationInput) => Promise<RawSkillList>;
+  };
+  file?: {
+    find?: (input: RawLocationInput & { query: string; type?: "file" | "directory"; limit?: number }) => Promise<RawFileList>;
   };
   permission?: {
     request?: { list?: (input: Record<string, never>) => Promise<RawPermissionList> };
@@ -209,6 +233,20 @@ export function createAdapterForTest(client: TestOpenCodeClient): OpenCodeAdapte
           description: item.description ?? null,
           mode: item.mode ?? null,
         }));
+    },
+    async listSkills(directory) {
+      if (!client.skill?.list) return [];
+      const result = await client.skill.list({ location: { directory } });
+      return (result?.data ?? [])
+        .filter((item): item is { id: string; name?: string; description?: string } => typeof item.id === "string" && item.id.length > 0)
+        .map((item) => ({ id: item.id, name: item.name || item.id, description: item.description ?? null }));
+    },
+    async findFiles(directory, query) {
+      if (!client.file?.find) return [];
+      const result = await client.file.find({ location: { directory }, query, type: "file", limit: 20 });
+      return (result?.data ?? [])
+        .filter((item): item is { path: string; type?: string } => typeof item.path === "string" && item.path.length > 0)
+        .map((item) => ({ path: item.path, type: item.type === "directory" ? "directory" : "file" }));
     },
     async command(input) {
       if (!client.session?.command) throw new OpenCodeUnavailableError("command unavailable");
@@ -306,6 +344,7 @@ export function createLiveAdapter(): OpenCodeAdapter {
         id: input.id,
         files: input.files,
         agents: input.agents,
+        skills: input.skills,
       });
       return result as unknown as OpenCodePromptResult;
     },
@@ -326,6 +365,32 @@ export function createLiveAdapter(): OpenCodeAdapter {
           name: item.name || String(item.id),
           description: item.description ?? null,
           mode: item.mode ?? null,
+        }));
+    },
+    async listSkills(directory) {
+      const current = requireClient();
+      const result = await current.skill.list({ location: { directory } });
+      return (result?.data ?? [])
+        .filter((item) => typeof item.id === "string" && item.id.length > 0)
+        .map((item) => ({
+          id: String(item.id),
+          name: item.name || String(item.id),
+          description: item.description ?? null,
+        }));
+    },
+    async findFiles(directory, query) {
+      const current = requireClient();
+      const result = await current.file.find({
+        location: { directory },
+        query,
+        type: "file",
+        limit: 20,
+      });
+      return (result?.data ?? [])
+        .filter((item) => typeof item.path === "string" && item.path.length > 0)
+        .map((item) => ({
+          path: String(item.path),
+          type: item.type === "directory" ? ("directory" as const) : ("file" as const),
         }));
     },
     async command(input) {

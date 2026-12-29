@@ -6,6 +6,7 @@ import type { Coordinator } from "./coordinator";
 import {
   AttachmentLimitError,
   AttachmentNotFoundError,
+  CommandUnavailableError,
   EmptyMessageError,
   SessionNotFoundError,
 } from "./coordinator";
@@ -22,6 +23,7 @@ export interface AppDeps {
   coordinator: Pick<Coordinator, "isConnected" | "sendMessage" | "replyPermission"> & {
     getContextUsage?: Coordinator["getContextUsage"];
     getSuggestions?: Coordinator["getSuggestions"];
+    findFileSuggestions?: Coordinator["findFileSuggestions"];
   };
   monitor: Pick<SessionMonitor, "getSessions" | "getPermissions">;
   projector: Pick<RoomProjector, "listMessages">;
@@ -168,12 +170,27 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/sessions/:sessionId/suggestions", async (c) => {
     const sessionId = c.req.param("sessionId");
     if (!sessionId) return c.json({ error: "sessionId required" }, 400);
-    if (!deps.coordinator.getSuggestions) return c.json({ data: { commands: [], agents: [] } });
+    if (!deps.coordinator.getSuggestions) {
+      return c.json({ data: { commands: [], agents: [], skills: [] } });
+    }
     try {
       return c.json({ data: await deps.coordinator.getSuggestions(sessionId) });
     } catch (err) {
       if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
       return c.json({ error: err instanceof Error ? err.message : "suggestions failed" }, 500);
+    }
+  });
+
+  app.get("/api/sessions/:sessionId/files", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!sessionId) return c.json({ error: "sessionId required" }, 400);
+    const query = c.req.query("q") ?? "";
+    if (!deps.coordinator.findFileSuggestions) return c.json({ data: [] });
+    try {
+      return c.json({ data: await deps.coordinator.findFileSuggestions(sessionId, query) });
+    } catch (err) {
+      if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
+      return c.json({ error: err instanceof Error ? err.message : "file search failed" }, 500);
     }
   });
 
@@ -224,7 +241,11 @@ export function createApp(deps: AppDeps): Hono {
     } catch (err) {
       if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
       if (err instanceof AttachmentNotFoundError) return c.json({ error: err.message }, 400);
-      if (err instanceof AttachmentLimitError || err instanceof EmptyMessageError) {
+      if (
+        err instanceof AttachmentLimitError ||
+        err instanceof EmptyMessageError ||
+        err instanceof CommandUnavailableError
+      ) {
         return c.json({ error: err.message }, 400);
       }
       return c.json({ error: err instanceof Error ? err.message : "send failed" }, 500);
