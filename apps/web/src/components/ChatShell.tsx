@@ -1,0 +1,317 @@
+import { Menu, Radio, WifiOff, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, type HazelApi } from '../api'
+import { formatRelative } from '../lib/format'
+import { getLastSessionId, setLastSessionId } from '../storage'
+import type {
+  Attachment,
+  PermissionItem,
+  RoomMessage,
+  SendMessageInput,
+  ServerEvent,
+  SessionSummary,
+} from '../types'
+import { ChatThread } from './ChatThread'
+import { Composer } from './Composer'
+import { MediaLightbox } from './MediaLightbox'
+import { PermissionCards } from './PermissionCard'
+import { Sidebar } from './Sidebar'
+
+interface ChatShellProps {
+  api: HazelApi
+  demo: boolean
+  onUnauthorized: () => void
+  onExitDemo: () => void
+}
+
+function sortMessages(list: RoomMessage[]): RoomMessage[] {
+  return [...list].sort((a, b) => {
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt
+    return a.id.localeCompare(b.id)
+  })
+}
+
+function upsertMessage(list: RoomMessage[], message: RoomMessage): RoomMessage[] {
+  const index = list.findIndex((item) => item.id === message.id)
+  if (index < 0) return sortMessages([...list, message])
+  const next = [...list]
+  next[index] = message
+  return next
+}
+
+export function ChatShell({ api, demo, onUnauthorized, onExitDemo }: ChatShellProps) {
+  const [sessions, setSessions] = useState<SessionSummary[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(() => getLastSessionId())
+  const [messages, setMessages] = useState<RoomMessage[]>([])
+  const [permissions, setPermissions] = useState<PermissionItem[]>([])
+  const [connected, setConnected] = useState(demo)
+  const [error, setError] = useState<string | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [lightbox, setLightbox] = useState<{ attachments: Attachment[]; index: number } | null>(
+    null,
+  )
+  const failedPayloads = useRef(new Map<string, { input: SendMessageInput; tempId: string }>())
+
+  const applyEvent = useCallback((event: ServerEvent) => {
+    switch (event.type) {
+      case 'sessions.updated':
+        setSessions(event.sessions)
+        setSelectedId((current) => {
+          if (current && event.sessions.some((session) => session.id === current)) return current
+          const saved = getLastSessionId()
+          if (saved && event.sessions.some((session) => session.id === saved)) return saved
+          return (
+            event.sessions.find((session) => session.status === 'running')?.id ??
+            event.sessions[0]?.id ??
+            null
+          )
+        })
+        break
+      case 'permissions.updated':
+        setPermissions(event.permissions)
+        break
+      case 'room.snapshot':
+        setMessages(sortMessages(event.messages))
+        setPermissions(event.permissions)
+        break
+      case 'room.message.upserted':
+        setMessages((current) => upsertMessage(current, event.message))
+        break
+      case 'room.message.removed':
+        setMessages((current) => current.filter((message) => message.id !== event.id))
+        break
+    }
+  }, [])
+
+  useEffect(() => {
+    let disposed = false
+    let controller: AbortController | null = null
+
+    const init = async () => {
+      try {
+        const [sessionList, room] = await Promise.all([api.getSessions(), api.getRoom()])
+        if (disposed) return
+        setSessions(sessionList)
+        setMessages(sortMessages(room.messages))
+        setPermissions(room.permissions)
+        setSelectedId((current) => {
+          if (current && sessionList.some((session) => session.id === current)) return current
+          const saved = getLastSessionId()
+          if (saved && sessionList.some((session) => session.id === saved)) return saved
+          return (
+            sessionList.find((session) => session.status === 'running')?.id ??
+            sessionList[0]?.id ??
+            null
+          )
+        })
+        setConnected(true)
+        setError(null)
+      } catch (err) {
+        if (disposed) return
+        if (err instanceof ApiError && err.status === 401) {
+          onUnauthorized()
+          return
+        }
+        setConnected(false)
+        setError(err instanceof Error ? err.message : 'Could not connect to Hazel daemon')
+      }
+    }
+
+    const streamLoop = async () => {
+      while (!disposed) {
+        controller = new AbortController()
+        try {
+          await api.streamEvents((event) => {
+            if (!disposed) applyEvent(event)
+          }, controller.signal)
+          if (disposed) break
+          setConnected(false)
+        } catch (err) {
+          if (disposed) break
+          if (err instanceof ApiError && err.status === 401) {
+            onUnauthorized()
+            return
+          }
+          setConnected(false)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1600))
+      }
+    }
+
+    void init()
+    void streamLoop()
+    return () => {
+      disposed = true
+      controller?.abort()
+    }
+  }, [api, applyEvent, onUnauthorized])
+
+  const selectedSession = useMemo(
+    () => sessions.find((session) => session.id === selectedId) ?? null,
+    [sessions, selectedId],
+  )
+
+  const selectSession = (id: string) => {
+    setSelectedId(id)
+    setLastSessionId(id)
+  }
+
+  const deliver = useCallback(
+    async (input: SendMessageInput, tempId: string) => {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === tempId ? { ...message, status: 'queued' } : message,
+        ),
+      )
+      try {
+        const saved = await api.sendMessage(input)
+        failedPayloads.current.delete(input.clientMessageId)
+        setError(null)
+        setMessages((current) => {
+          const filtered = current.filter(
+            (message) => message.id !== tempId && message.id !== saved.id,
+          )
+          return sortMessages([...filtered, saved])
+        })
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          onUnauthorized()
+          return
+        }
+        failedPayloads.current.set(input.clientMessageId, { input, tempId })
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === tempId ? { ...message, status: 'failed' } : message,
+          ),
+        )
+        setError(err instanceof Error ? err.message : 'Message failed to send')
+      }
+    },
+    [api, onUnauthorized],
+  )
+
+  const sendMessage = (text: string, attachments: Attachment[]) => {
+    if (!selectedSession) return
+    const clientMessageId = crypto.randomUUID()
+    const tempId = `pending-${clientMessageId}`
+    const input: SendMessageInput = {
+      sessionId: selectedSession.id,
+      text,
+      clientMessageId,
+      attachments,
+    }
+    const optimistic: RoomMessage = {
+      id: tempId,
+      clientMessageId,
+      sessionId: selectedSession.id,
+      sessionTitle: selectedSession.title || 'Untitled session',
+      role: 'user',
+      text: text || null,
+      attachments,
+      status: 'queued',
+      createdAt: Date.now(),
+    }
+    setMessages((current) => sortMessages([...current, optimistic]))
+    void deliver(input, tempId)
+  }
+
+  const retryMessage = (message: RoomMessage) => {
+    const clientId = message.clientMessageId
+    if (!clientId) return
+    const payload = failedPayloads.current.get(clientId)
+    if (!payload) return
+    failedPayloads.current.delete(clientId)
+    void deliver(payload.input, payload.tempId)
+  }
+
+  const replyPermission = async (
+    sessionId: string,
+    requestId: string,
+    decision: 'once' | 'always' | 'reject',
+  ) => {
+    try {
+      await api.replyPermission(sessionId, requestId, decision)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onUnauthorized()
+      throw err
+    }
+  }
+
+  const openMedia = (attachments: Attachment[], index: number) => {
+    setLightbox({ attachments, index })
+  }
+
+  const currentTitle = selectedSession?.title || 'No session selected'
+
+  return (
+    <div className="chat-shell">
+      <Sidebar
+        sessions={sessions}
+        selectedId={selectedId}
+        connected={connected}
+        demo={demo}
+        mobileOpen={sidebarOpen}
+        onSelect={selectSession}
+        onClose={() => setSidebarOpen(false)}
+        onExitDemo={onExitDemo}
+      />
+
+      <main className="chat-main">
+        <header className="chat-topbar">
+          <button
+            type="button"
+            className="icon-button mobile-menu-btn"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open sessions"
+          >
+            <Menu size={18} />
+          </button>
+          <div className="topbar-session">
+            <span className={`status-dot ${selectedSession?.status ?? 'unknown'}`} />
+            <span className="topbar-title">{currentTitle}</span>
+            {selectedSession && (
+              <span className="topbar-meta">
+                updated {formatRelative(selectedSession.updatedAt)}
+              </span>
+            )}
+          </div>
+          <div className={`topbar-connection ${demo ? 'demo' : connected ? 'online' : 'offline'}`}>
+            {demo ? <Radio size={12} /> : connected ? <Radio size={12} /> : <WifiOff size={12} />}
+            {demo ? 'demo' : connected ? 'live' : 'reconnecting'}
+          </div>
+        </header>
+
+        {error && (
+          <div className="connection-banner" role="alert">
+            <span>{error}</span>
+            <button type="button" className="banner-dismiss" onClick={() => setError(null)} aria-label="Dismiss error">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        <ChatThread
+          messages={messages}
+          sessions={sessions}
+          selectedSessionId={selectedId}
+          onOpenMedia={openMedia}
+          onRetry={retryMessage}
+          demo={demo}
+        />
+
+        <div className="thread-bottom">
+          <PermissionCards permissions={permissions} onReply={replyPermission} />
+          <Composer api={api} selectedSession={selectedSession} onSend={sendMessage} />
+        </div>
+      </main>
+
+      {lightbox && (
+        <MediaLightbox
+          attachments={lightbox.attachments}
+          initialIndex={lightbox.index}
+          onClose={() => setLightbox(null)}
+        />
+      )}
+    </div>
+  )
+}
