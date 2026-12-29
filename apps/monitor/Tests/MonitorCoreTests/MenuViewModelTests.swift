@@ -1,0 +1,422 @@
+import XCTest
+@testable import MonitorCore
+
+final class FakePowerProvider: PowerSourceProviding {
+    var current: PowerSource = .unknown
+    private var handlers: [(PowerSource) -> Void] = []
+
+    func onChange(_ handler: @escaping (PowerSource) -> Void) {
+        handlers.append(handler)
+    }
+
+    func simulate(_ source: PowerSource) {
+        current = source
+        handlers.forEach { $0(source) }
+    }
+}
+
+final class FakeDaemonClient: DaemonClientProtocol, @unchecked Sendable {
+    var statusResult: Result<DaemonStatus, Error> = .success(
+        DaemonStatus(remoteMode: false, opencodeConnected: false, port: 4788, remoteURL: nil)
+    )
+    var sessionsResult: Result<[SessionSummary], Error> = .success([])
+    var setRemoteModeResult: Result<Bool, Error>?
+    var pairingResult: Result<PairingCodeResponse, Error> = .success(
+        PairingCodeResponse(code: "123456", expiresAt: 999, url: "https://mac.tail.ts.net/pair?code=123456")
+    )
+    var revokeError: Error?
+
+    var statusCalls = 0
+    var sessionsCalls = 0
+    var setRemoteModeCalls: [Bool] = []
+    var createPairingCodeCalls = 0
+    var revokeCalls = 0
+
+    func status() async throws -> DaemonStatus {
+        statusCalls += 1
+        return try statusResult.get()
+    }
+
+    func sessions() async throws -> [SessionSummary] {
+        sessionsCalls += 1
+        return try sessionsResult.get()
+    }
+
+    func setRemoteMode(_ enabled: Bool) async throws -> Bool {
+        setRemoteModeCalls.append(enabled)
+        if let setRemoteModeResult {
+            return try setRemoteModeResult.get()
+        }
+        return enabled
+    }
+
+    func createPairingCode() async throws -> PairingCodeResponse {
+        createPairingCodeCalls += 1
+        return try pairingResult.get()
+    }
+
+    func revokeDevices() async throws {
+        revokeCalls += 1
+        if let revokeError {
+            throw revokeError
+        }
+    }
+}
+
+final class FakeDaemonManager: DaemonManaging, @unchecked Sendable {
+    var startCalls = 0
+    var onStart: (() -> HazelRuntime)?
+
+    func start() async throws -> HazelRuntime {
+        startCalls += 1
+        return onStart?() ?? HazelRuntime(pid: 42, port: 4788, startedAt: 1)
+    }
+
+    func restart() async throws -> HazelRuntime {
+        HazelRuntime(pid: 42, port: 4788, startedAt: 1)
+    }
+
+    func stop() {}
+
+    func currentRuntime() -> HazelRuntime? { nil }
+}
+
+@MainActor
+final class MenuViewModelTests: XCTestCase {
+    private func makeSleepController() -> (SleepController, FakeSleepManager) {
+        let name = "hazel-menu-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let manager = FakeSleepManager()
+        return (SleepController(manager: manager, defaults: defaults), manager)
+    }
+
+    private func makeError(_ message: String) -> NSError {
+        NSError(domain: "MenuViewModelTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    private func makeModel(
+        client: FakeDaemonClient,
+        power: FakePowerProvider = FakePowerProvider(),
+        sleep: SleepController? = nil,
+        paths: HazelPaths = HazelPaths(configDir: URL(fileURLWithPath: NSTemporaryDirectory())),
+        openURL: @escaping (URL) -> Void = { _ in }
+    ) -> MenuViewModel {
+        let sleepController = sleep ?? makeSleepController().0
+        return MenuViewModel(
+            clientProvider: { client },
+            daemonManager: nil,
+            paths: paths,
+            power: power,
+            sleep: sleepController,
+            openURL: openURL
+        )
+    }
+
+    func testStartLoadsStatusSessionsAndPowerSource() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(
+                remoteMode: false,
+                opencodeConnected: true,
+                port: 4788,
+                remoteURL: "https://mac.tail.ts.net"
+            )
+        )
+        let sessions = [
+            SessionSummary(id: "s1", title: "Fix bug", directory: "/tmp/proj", status: "running", updatedAt: 1700000000, lastActivity: "editing"),
+            SessionSummary(id: "s2", title: "Idle one", directory: "/tmp/other", status: "idle", updatedAt: 1700000001, lastActivity: nil)
+        ]
+        client.sessionsResult = .success(sessions)
+        let power = FakePowerProvider()
+        power.current = .onBattery
+        let model = makeModel(client: client, power: power)
+
+        XCTAssertEqual(model.powerSource, .onBattery)
+        XCTAssertFalse(model.remoteMode)
+
+        await model.start()
+
+        XCTAssertFalse(model.remoteMode)
+        XCTAssertTrue(model.opencodeConnected)
+        XCTAssertEqual(model.daemonPort, 4788)
+        XCTAssertEqual(model.sessions, sessions)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.preventSleep)
+        XCTAssertEqual(client.statusCalls, 1)
+        XCTAssertEqual(client.sessionsCalls, 1)
+
+        power.simulate(.pluggedIn)
+        XCTAssertEqual(model.powerSource, .pluggedIn)
+    }
+
+    func testStartLaunchesDaemonWhenNoClientIsAvailable() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let manager = FakeDaemonManager()
+        var box: FakeDaemonClient?
+        manager.onStart = {
+            box = client
+            return HazelRuntime(pid: 42, port: 4788, startedAt: 1)
+        }
+        let model = MenuViewModel(
+            clientProvider: { box },
+            daemonManager: manager,
+            paths: HazelPaths(configDir: URL(fileURLWithPath: NSTemporaryDirectory())),
+            power: FakePowerProvider(),
+            sleep: makeSleepController().0,
+            openURL: { _ in }
+        )
+
+        await model.start()
+
+        XCTAssertEqual(manager.startCalls, 1)
+        XCTAssertTrue(model.opencodeConnected)
+        XCTAssertEqual(model.daemonPort, 4788)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testToggleRemoteModeSuccessUpdatesState() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+        client.setRemoteModeResult = .success(true)
+
+        await model.toggleRemoteMode()
+
+        XCTAssertTrue(model.remoteMode)
+        XCTAssertEqual(client.setRemoteModeCalls, [true])
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testToggleRemoteModeFailureSetsErrorAndKeepsState() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+        client.setRemoteModeResult = .failure(makeError("remote mode failed"))
+
+        await model.toggleRemoteMode()
+
+        XCTAssertFalse(model.remoteMode)
+        XCTAssertEqual(client.setRemoteModeCalls, [true])
+        XCTAssertEqual(model.errorMessage, "remote mode failed")
+    }
+
+    func testRefreshUsesNewClientAfterDaemonRestart() async {
+        let first = FakeDaemonClient()
+        first.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let second = FakeDaemonClient()
+        second.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 5001, remoteURL: nil)
+        )
+        var box: FakeDaemonClient? = first
+        let model = MenuViewModel(
+            clientProvider: { box },
+            daemonManager: nil,
+            paths: HazelPaths(configDir: URL(fileURLWithPath: NSTemporaryDirectory())),
+            power: FakePowerProvider(),
+            sleep: makeSleepController().0,
+            openURL: { _ in }
+        )
+
+        await model.start()
+        XCTAssertEqual(model.daemonPort, 4788)
+
+        box = second
+        await model.refresh()
+
+        XCTAssertEqual(model.daemonPort, 5001)
+        XCTAssertTrue(model.remoteMode)
+        XCTAssertEqual(first.statusCalls, 1)
+        XCTAssertEqual(second.statusCalls, 1)
+    }
+
+    func testRefreshFailureKeepsExistingUIState() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let sessions = [
+            SessionSummary(id: "s1", title: "Fix bug", directory: "/tmp/proj", status: "running", updatedAt: 1700000000, lastActivity: nil)
+        ]
+        client.sessionsResult = .success(sessions)
+        let model = makeModel(client: client)
+        await model.start()
+
+        client.statusResult = .failure(makeError("daemon down"))
+        await model.refresh()
+
+        XCTAssertEqual(model.errorMessage, "daemon down")
+        XCTAssertTrue(model.remoteMode)
+        XCTAssertTrue(model.opencodeConnected)
+        XCTAssertEqual(model.daemonPort, 4788)
+        XCTAssertEqual(model.sessions, sessions)
+    }
+
+    func testPairDeviceRequiresRemoteMode() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+
+        await model.pairDevice()
+
+        XCTAssertEqual(model.errorMessage, "Turn on Remote Mode to pair")
+        XCTAssertNil(model.pairing)
+        XCTAssertEqual(client.createPairingCodeCalls, 0)
+    }
+
+    func testPairDeviceReturnsCodeAfterRemoteModeEnabled() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        client.setRemoteModeResult = .success(true)
+        let model = makeModel(client: client)
+        await model.start()
+
+        await model.toggleRemoteMode()
+        await model.pairDevice()
+
+        XCTAssertEqual(client.createPairingCodeCalls, 1)
+        XCTAssertEqual(
+            model.pairing,
+            PairingCodeResponse(code: "123456", expiresAt: 999, url: "https://mac.tail.ts.net/pair?code=123456")
+        )
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testPairDeviceFailureClearsPairingAndSetsError() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+        await model.pairDevice()
+        XCTAssertNotNil(model.pairing)
+
+        client.pairingResult = .failure(makeError("pairing failed"))
+        await model.pairDevice()
+
+        XCTAssertNil(model.pairing)
+        XCTAssertEqual(model.errorMessage, "pairing failed")
+    }
+
+    func testTogglePreventSleepUsesSleepController() {
+        let (sleep, manager) = makeSleepController()
+        let model = makeModel(client: FakeDaemonClient(), sleep: sleep)
+
+        XCTAssertFalse(model.preventSleep)
+
+        model.togglePreventSleep()
+        XCTAssertTrue(model.preventSleep)
+        XCTAssertTrue(sleep.isEnabled)
+        XCTAssertEqual(manager.begins, 1)
+
+        model.togglePreventSleep()
+        XCTAssertFalse(model.preventSleep)
+        XCTAssertFalse(sleep.isEnabled)
+        XCTAssertEqual(manager.ends, 1)
+    }
+
+    func testRefreshSyncsPreventSleepFromController() async {
+        let (sleep, _) = makeSleepController()
+        let model = makeModel(client: FakeDaemonClient(), sleep: sleep)
+        sleep.setEnabled(true)
+
+        await model.refresh()
+
+        XCTAssertTrue(model.preventSleep)
+    }
+
+    func testOpenChatOpensLocalhostWhenRemoteModeOff() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: "https://mac.tail.ts.net")
+        )
+        var opened: [URL] = []
+        let model = makeModel(client: client, openURL: { opened.append($0) })
+        await model.start()
+
+        model.openChat()
+
+        XCTAssertEqual(opened.map(\.absoluteString), ["http://127.0.0.1:4788/"])
+    }
+
+    func testOpenChatOpensRemoteURLWhenRemoteModeOn() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: "https://mac.tail.ts.net")
+        )
+        var opened: [URL] = []
+        let model = makeModel(client: client, openURL: { opened.append($0) })
+        await model.start()
+
+        model.openChat()
+
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://mac.tail.ts.net/"])
+    }
+
+    func testOpenChatDefaultsToLocalhostPort4788BeforeRefresh() {
+        var opened: [URL] = []
+        let model = makeModel(client: FakeDaemonClient(), openURL: { opened.append($0) })
+
+        model.openChat()
+
+        XCTAssertEqual(opened.map(\.absoluteString), ["http://127.0.0.1:4788/"])
+    }
+
+    func testRevokeDevicesClearsPairingAndReportsFailure() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+        await model.pairDevice()
+        XCTAssertNotNil(model.pairing)
+
+        await model.revokeDevices()
+        XCTAssertEqual(client.revokeCalls, 1)
+        XCTAssertNil(model.pairing)
+        XCTAssertNil(model.errorMessage)
+
+        client.revokeError = makeError("revoke failed")
+        await model.revokeDevices()
+        XCTAssertEqual(model.errorMessage, "revoke failed")
+    }
+
+    func testClearPairingAndDismissError() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let model = makeModel(client: client)
+        await model.start()
+        await model.pairDevice()
+        XCTAssertNotNil(model.pairing)
+
+        model.clearPairing()
+        XCTAssertNil(model.pairing)
+
+        client.setRemoteModeResult = .failure(makeError("failed"))
+        await model.toggleRemoteMode()
+        XCTAssertEqual(model.errorMessage, "failed")
+
+        model.dismissError()
+        XCTAssertNil(model.errorMessage)
+    }
+}
