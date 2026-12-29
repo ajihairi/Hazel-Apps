@@ -25,6 +25,9 @@ export interface AppDeps {
     getContextUsage?: Coordinator["getContextUsage"];
     getSuggestions?: Coordinator["getSuggestions"];
     findFileSuggestions?: Coordinator["findFileSuggestions"];
+    getModels?: Coordinator["getModels"];
+    switchModel?: Coordinator["switchModel"];
+    switchAgent?: Coordinator["switchAgent"];
   };
   monitor: Pick<SessionMonitor, "getSessions" | "getPermissions">;
   projector: Pick<RoomProjector, "listMessages">;
@@ -218,6 +221,56 @@ export function createApp(deps: AppDeps): Hono {
     } catch (err) {
       if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
       return c.json({ error: err instanceof Error ? err.message : "suggestions failed" }, 500);
+    }
+  });
+
+  app.get("/api/sessions/:sessionId/models", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!sessionId) return c.json({ error: "sessionId required" }, 400);
+    if (!deps.coordinator.getModels) return c.json({ data: [] });
+    try {
+      return c.json({ data: await deps.coordinator.getModels(sessionId) });
+    } catch (err) {
+      if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
+      return c.json({ error: err instanceof Error ? err.message : "models failed" }, 500);
+    }
+  });
+
+  app.post("/api/sessions/:sessionId/model", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!sessionId) return c.json({ error: "sessionId required" }, 400);
+    if (!deps.coordinator.switchModel) return c.json({ error: "model switching unavailable" }, 503);
+    const body = await readJson(c.req.raw);
+    if (!body || typeof body.id !== "string" || typeof body.providerID !== "string") {
+      return c.json({ error: "id and providerID required" }, 400);
+    }
+    try {
+      await deps.coordinator.switchModel(sessionId, {
+        id: body.id,
+        providerID: body.providerID,
+        ...(typeof body.variant === "string" ? { variant: body.variant } : {}),
+      });
+      return c.body(null, 204);
+    } catch (err) {
+      if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
+      return c.json({ error: err instanceof Error ? err.message : "switch model failed" }, 500);
+    }
+  });
+
+  app.post("/api/sessions/:sessionId/agent", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!sessionId) return c.json({ error: "sessionId required" }, 400);
+    if (!deps.coordinator.switchAgent) return c.json({ error: "agent switching unavailable" }, 503);
+    const body = await readJson(c.req.raw);
+    if (!body || typeof body.agent !== "string" || !body.agent.trim()) {
+      return c.json({ error: "agent required" }, 400);
+    }
+    try {
+      await deps.coordinator.switchAgent(sessionId, body.agent.trim());
+      return c.body(null, 204);
+    } catch (err) {
+      if (err instanceof SessionNotFoundError) return c.json({ error: err.message }, 404);
+      return c.json({ error: err instanceof Error ? err.message : "switch agent failed" }, 500);
     }
   });
 

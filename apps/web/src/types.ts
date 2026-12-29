@@ -82,6 +82,12 @@ export interface PushSubscriptionPayload {
   }
 }
 
+export interface ModelSuggestion {
+  id: string
+  providerID: string
+  name: string
+}
+
 export interface SessionSuggestions {
   commands: CommandSuggestion[]
   agents: AgentSuggestion[]

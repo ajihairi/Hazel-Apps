@@ -216,6 +216,29 @@ test("mentions resolve agents, skills, and local files", async () => {
   expect(suggestions.skills.map((skill) => skill.id)).toEqual(["opencode"]);
 });
 
+test("lists models and switches session model or agent", async () => {
+  const calls: unknown[] = [];
+  const adapter = baseAdapter({
+    listModels: async () => [{ id: "gpt-5", providerID: "openai", name: "GPT-5" }],
+    switchModel: async (input) => {
+      calls.push(["model", input]);
+    },
+    switchAgent: async (input) => {
+      calls.push(["agent", input]);
+    },
+  });
+  const { coordinator } = await setup(adapter);
+  expect(await coordinator.getModels("s1")).toEqual([
+    { id: "gpt-5", providerID: "openai", name: "GPT-5" },
+  ]);
+  await coordinator.switchModel("s1", { id: "gpt-5", providerID: "openai" });
+  await coordinator.switchAgent("s1", "plan");
+  expect(calls).toEqual([
+    ["model", { sessionID: "s1", model: { id: "gpt-5", providerID: "openai" } }],
+    ["agent", { sessionID: "s1", agent: "plan" }],
+  ]);
+});
+
 test("prompt failure marks user message failed and rethrows", async () => {
   const adapter = baseAdapter({
     prompt: async () => {

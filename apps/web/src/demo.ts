@@ -6,6 +6,7 @@ import type {
   PermissionItem,
   RoomMessage,
   FileSuggestion,
+  ModelSuggestion,
   RoomSnapshot,
   SendMessageInput,
   ServerEvent,
@@ -296,6 +297,29 @@ export function createDemoApi(): HazelApi {
           { id: 'image', name: 'Image', description: 'Image prompt generation' },
         ],
       }
+    },
+
+    async getModels(_sessionId): Promise<ModelSuggestion[]> {
+      return [
+        { id: 'deepseek-v4.1-flash', providerID: 'opencode-go', name: 'DeepSeek V4.1 Flash 1214' },
+        { id: 'deepseek-v4.1-pro', providerID: 'opencode-go', name: 'DeepSeek V4.1 Pro' },
+        { id: 'claude-sonnet-4-5', providerID: 'anthropic', name: 'Claude Sonnet 4.5' },
+        { id: 'gpt-5', providerID: 'openai', name: 'GPT-5' },
+      ]
+    },
+
+    async switchModel(sessionId, model) {
+      const index = sessions.findIndex((item) => item.id === sessionId)
+      if (index < 0) throw new Error('Session not found')
+      sessions[index] = { ...sessions[index], model: model.id, updatedAt: now() }
+      emit({ type: 'sessions.updated', sessions })
+    },
+
+    async switchAgent(sessionId, agent) {
+      const index = sessions.findIndex((item) => item.id === sessionId)
+      if (index < 0) throw new Error('Session not found')
+      sessions[index] = { ...sessions[index], agent, updatedAt: now() }
+      emit({ type: 'sessions.updated', sessions })
     },
 
     async getPushKey() {

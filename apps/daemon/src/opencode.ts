@@ -5,6 +5,7 @@ import type {
   CommandSuggestion,
   ContextUsage,
   FileSuggestion,
+  ModelSuggestion,
   OpenCodeCommandInput,
   OpenCodeEvent,
   OpenCodePromptAgent,
@@ -20,6 +21,7 @@ export type {
   AgentSuggestion,
   CommandSuggestion,
   FileSuggestion,
+  ModelSuggestion,
   OpenCodeCommandInput,
   OpenCodeEvent,
   OpenCodePromptAgent,
@@ -59,6 +61,9 @@ export interface OpenCodeAdapter {
   findFiles?(directory: string, query: string): Promise<FileSuggestion[]>;
   command?(input: OpenCodeCommandInput): Promise<void>;
   compact?(sessionID: string): Promise<void>;
+  listModels?(directory: string): Promise<ModelSuggestion[]>;
+  switchModel?(input: { sessionID: string; model: { id: string; providerID: string; variant?: string } }): Promise<void>;
+  switchAgent?(input: { sessionID: string; agent: string }): Promise<void>;
 }
 
 interface RawContextUsage {
@@ -149,6 +154,11 @@ export interface TestOpenCodeClient {
     }) => Promise<OpenCodePromptResult>;
     command?: (input: OpenCodeCommandInput) => Promise<void>;
     compact?: (input: { sessionID: string }) => Promise<unknown>;
+    switchModel?: (input: { sessionID: string; model: { id: string; providerID: string; variant?: string } }) => Promise<void>;
+    switchAgent?: (input: { sessionID: string; agent: string }) => Promise<void>;
+  };
+  model?: {
+    list?: (input?: RawLocationInput) => Promise<{ data: Array<{ id?: string; modelID?: string; providerID?: string; name?: string; type?: string; enabled?: boolean }> }>;
   };
   command?: {
     list?: (input?: RawLocationInput) => Promise<RawCommandList>;
@@ -265,6 +275,25 @@ export function createAdapterForTest(client: TestOpenCodeClient): OpenCodeAdapte
     async compact(sessionID) {
       if (!client.session?.compact) throw new OpenCodeUnavailableError("compact unavailable");
       await client.session.compact({ sessionID });
+    },
+    async listModels(directory) {
+      if (!client.model?.list) return [];
+      const result = await client.model.list({ location: { directory } });
+      return (result?.data ?? [])
+        .filter((item) => item.enabled !== false && (item.modelID ?? item.id))
+        .map((item) => ({
+          id: String(item.modelID ?? item.id),
+          providerID: String(item.providerID ?? ""),
+          name: item.name || String(item.modelID ?? item.id),
+        }));
+    },
+    async switchModel(input) {
+      if (!client.session?.switchModel) throw new OpenCodeUnavailableError("switchModel unavailable");
+      await client.session.switchModel(input);
+    },
+    async switchAgent(input) {
+      if (!client.session?.switchAgent) throw new OpenCodeUnavailableError("switchAgent unavailable");
+      await client.session.switchAgent(input);
     },
     async listPermissions() {
       const result = await (client.permission?.request?.list?.({}) ?? Promise.resolve({ data: [] }));
@@ -412,6 +441,25 @@ export function createLiveAdapter(): OpenCodeAdapter {
     async compact(sessionID) {
       const current = requireClient();
       await current.session.compact({ sessionID });
+    },
+    async listModels(directory) {
+      const current = requireClient();
+      const result = await current.model.list({ location: { directory } });
+      return (result?.data ?? [])
+        .filter((item) => item.enabled !== false && (item.modelID || item.id) && (!item.type || item.type === "chat"))
+        .map((item) => ({
+          id: String(item.modelID ?? item.id),
+          providerID: String(item.providerID ?? ""),
+          name: item.name || String(item.modelID ?? item.id),
+        }));
+    },
+    async switchModel(input) {
+      const current = requireClient();
+      await current.session.switchModel(input);
+    },
+    async switchAgent(input) {
+      const current = requireClient();
+      await current.session.switchAgent(input);
     },
     async listPermissions() {
       const current = requireClient();

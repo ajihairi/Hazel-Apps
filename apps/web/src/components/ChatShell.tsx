@@ -15,8 +15,10 @@ import { ApiError, type HazelApi } from '../api'
 import { formatRelative } from '../lib/format'
 import { getLastSessionId, getToken, setLastSessionId } from '../storage'
 import type {
+  AgentSuggestion,
   Attachment,
   ContextUsage,
+  ModelSuggestion,
   PermissionItem,
   PushSubscriptionPayload,
   RoomMessage,
@@ -29,6 +31,7 @@ import { ChatThread } from './ChatThread'
 import { Composer } from './Composer'
 import { MediaLightbox } from './MediaLightbox'
 import { PermissionCards } from './PermissionCard'
+import { SessionPicker } from './SessionPicker'
 import { Sidebar } from './Sidebar'
 
 interface ChatShellProps {
@@ -96,6 +99,7 @@ export function ChatShell({
   const [pushSubscribed, setPushSubscribed] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMessage, setPushMessage] = useState<string | null>(null)
+  const [picker, setPicker] = useState<'models' | 'agents' | null>(null)
   useEffect(() => {
     if (demo) return
     const supported =
@@ -386,8 +390,39 @@ export function ChatShell({
     [api, onUnauthorized],
   )
 
+  const pickModel = async (model: ModelSuggestion) => {
+    if (!selectedSession) return
+    await api.switchModel(selectedSession.id, model)
+    setSessions((current) =>
+      current.map((session) =>
+        session.id === selectedSession.id ? { ...session, model: model.id } : session,
+      ),
+    )
+  }
+
+  const pickAgent = async (agent: AgentSuggestion) => {
+    if (!selectedSession) return
+    await api.switchAgent(selectedSession.id, agent.id)
+    setSessions((current) =>
+      current.map((session) =>
+        session.id === selectedSession.id ? { ...session, agent: agent.id } : session,
+      ),
+    )
+  }
+
   const sendMessage = (text: string, attachments: Attachment[]) => {
     if (!selectedSession) return
+    const trimmed = text.trim()
+    if (attachments.length === 0) {
+      if (trimmed === '/models' || trimmed === '/model') {
+        setPicker('models')
+        return
+      }
+      if (trimmed === '/agent') {
+        setPicker('agents')
+        return
+      }
+    }
     const clientMessageId = crypto.randomUUID()
     const tempId = `pending-${clientMessageId}`
     const input: SendMessageInput = {
@@ -668,6 +703,17 @@ export function ChatShell({
             )}
           </div>
         </>
+      )}
+
+      {picker && selectedSession && (
+        <SessionPicker
+          api={api}
+          kind={picker}
+          session={selectedSession}
+          onClose={() => setPicker(null)}
+          onSelectModel={pickModel}
+          onSelectAgent={pickAgent}
+        />
       )}
 
       {lightbox && (

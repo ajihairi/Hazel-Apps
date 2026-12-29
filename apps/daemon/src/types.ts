@@ -75,6 +75,12 @@ export interface FileSuggestion {
   type: "file" | "directory";
 }
 
+export interface ModelSuggestion {
+  id: string;
+  providerID: string;
+  name: string;
+}
+
 export interface SessionSuggestions {
   commands: CommandSuggestion[];
   agents: AgentSuggestion[];

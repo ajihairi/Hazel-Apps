@@ -3,6 +3,7 @@ import type {
   ContextUsage,
   FileSuggestion,
   HealthResponse,
+  ModelSuggestion,
   PermissionItem,
   PushSubscriptionPayload,
   RoomMessage,
@@ -30,6 +31,9 @@ export interface HazelApi {
   getContextUsage(sessionId: string): Promise<ContextUsage | null>
   getSuggestions(sessionId: string): Promise<SessionSuggestions>
   findFiles(sessionId: string, query: string): Promise<FileSuggestion[]>
+  getModels(sessionId: string): Promise<ModelSuggestion[]>
+  switchModel(sessionId: string, model: ModelSuggestion): Promise<void>
+  switchAgent(sessionId: string, agent: string): Promise<void>
   getPushKey(): Promise<string>
   subscribePush(subscription: PushSubscriptionPayload): Promise<void>
   unsubscribePush(endpoint: string): Promise<void>
@@ -157,6 +161,31 @@ export function createApi({
       )
       const body = (await response.json()) as { data?: FileSuggestion[] }
       return body.data ?? []
+    },
+
+    async getModels(sessionId) {
+      const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/models`)
+      const body = (await response.json()) as { data?: ModelSuggestion[] }
+      return body.data ?? []
+    },
+
+    async switchModel(sessionId, model) {
+      await request(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: model.id,
+          providerID: model.providerID,
+        }),
+      })
+    },
+
+    async switchAgent(sessionId, agent) {
+      await request(`/api/sessions/${encodeURIComponent(sessionId)}/agent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent }),
+      })
     },
 
     async getPushKey() {

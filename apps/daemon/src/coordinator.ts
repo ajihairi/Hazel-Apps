@@ -13,6 +13,7 @@ import type {
   FileSuggestion,
   OpenCodePromptAgent,
   OpenCodePromptSkill,
+  ModelSuggestion,
   RoomMessage,
   SessionSuggestions,
   SkillSuggestion,
@@ -358,6 +359,34 @@ export class Coordinator {
       ...commands.filter((command) => !builtinNames.has(command.name)),
     ];
     return { commands: commandList, agents, skills };
+  }
+
+  async getModels(sessionId: string): Promise<ModelSuggestion[]> {
+    const session = this.monitor.getSessions().find((item) => item.id === sessionId);
+    if (!session) throw new SessionNotFoundError(sessionId);
+    if (!this.adapter.listModels) return [];
+    try {
+      return await this.adapter.listModels(session.directory);
+    } catch {
+      return [];
+    }
+  }
+
+  async switchModel(
+    sessionId: string,
+    model: { id: string; providerID: string; variant?: string },
+  ): Promise<void> {
+    const session = this.monitor.getSessions().find((item) => item.id === sessionId);
+    if (!session) throw new SessionNotFoundError(sessionId);
+    if (!this.adapter.switchModel) throw new Error("model switching unavailable");
+    await this.adapter.switchModel({ sessionID: sessionId, model });
+  }
+
+  async switchAgent(sessionId: string, agent: string): Promise<void> {
+    const session = this.monitor.getSessions().find((item) => item.id === sessionId);
+    if (!session) throw new SessionNotFoundError(sessionId);
+    if (!this.adapter.switchAgent) throw new Error("agent switching unavailable");
+    await this.adapter.switchAgent({ sessionID: sessionId, agent });
   }
 
   async findFileSuggestions(sessionId: string, query: string): Promise<FileSuggestion[]> {
