@@ -15,11 +15,57 @@ public func processExecutablePath(pid: Int) -> String? {
     return String(decoding: bytes, as: UTF8.self)
 }
 
-/// True when `pid` belongs to the Hazel daemon (launched as `bun run <entrypoint>`).
-/// Rejects stale/recycled PIDs in `runtime.json` that `kill(pid, 0)` alone trusts.
+public func processArguments(pid: Int) -> [String] {
+    guard pid > 0 else { return [] }
+    var mib = [CTL_KERN, KERN_PROCARGS2, Int32(pid)]
+    var size = 0
+    guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
+    var buffer = [CChar](repeating: 0, count: size)
+    let ok = buffer.withUnsafeMutableBufferPointer { buf -> Bool in
+        var len = size
+        return sysctl(&mib, u_int(mib.count), buf.baseAddress, &len, nil, 0) == 0
+    }
+    guard ok else { return [] }
+
+    var argc: Int32 = 0
+    buffer.withUnsafeBufferPointer { buf in
+        _ = memcpy(&argc, buf.baseAddress, MemoryLayout<Int32>.size)
+    }
+    let count = Int(argc)
+    guard count > 0 else { return [] }
+
+    var result: [String] = []
+    var i = MemoryLayout<Int32>.size
+    // Skip the executable path up to its NUL terminator.
+    while i < buffer.count, buffer[i] != 0 { i += 1 }
+    // Skip interleaved NUL padding before the first argument.
+    while i < buffer.count, buffer[i] == 0 { i += 1 }
+    for _ in 0..<count {
+        let start = i
+        while i < buffer.count, buffer[i] != 0 { i += 1 }
+        result.append(String(decoding: buffer[start..<i].map { UInt8(bitPattern: $0) }, as: UTF8.self))
+        i += 1 // skip NUL
+    }
+    return result
+}
+
+/// Pure matcher (testable without spawning processes): does a process, identified
+/// by its executable path and argv, belong to the Hazel daemon? Recognizes a
+/// compiled `hazel-daemon` binary, or Bun running the daemon entry script.
+public func isHazelDaemon(executablePath: String?, arguments: [String]) -> Bool {
+    guard let executablePath else { return false }
+    let basename = URL(fileURLWithPath: executablePath).lastPathComponent.lowercased()
+    if basename == "hazel-daemon" { return true }
+    guard basename == "bun" else { return false }
+    let argv = arguments.joined(separator: " ")
+    return argv.contains("apps/daemon/src/index.ts") || argv.contains("daemon/src/index.ts")
+}
+
+/// True when `pid` belongs to the Hazel daemon. Unlike `kill(pid, 0)`, rejects
+/// stale/recycled PIDs in `runtime.json` (e.g. an unrelated Bun process).
 public func processIsHazelDaemon(pid: Int) -> Bool {
     guard let path = processExecutablePath(pid: pid) else { return false }
-    return path.lowercased().contains("bun")
+    return isHazelDaemon(executablePath: path, arguments: processArguments(pid: pid))
 }
 
 public struct HazelRuntime: Codable, Equatable, Sendable {

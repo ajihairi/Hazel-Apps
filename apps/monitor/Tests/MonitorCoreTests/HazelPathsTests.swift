@@ -43,4 +43,33 @@ final class HazelPathsTests: XCTestCase {
         let paths = HazelPaths(configDir: dir)
         XCTAssertThrowsError(try paths.readAdminToken())
     }
+
+    func testIsHazelDaemonMatchesBunRunningEntryScript() {
+        XCTAssertTrue(isHazelDaemon(
+            executablePath: "/Users/me/.bun/bin/bun",
+            arguments: ["bun", "run", "/Users/me/Hazel-Apps/apps/daemon/src/index.ts"]
+        ))
+    }
+
+    func testIsHazelDaemonMatchesCompiledBinary() {
+        XCTAssertTrue(isHazelDaemon(executablePath: "/usr/local/bin/hazel-daemon", arguments: ["hazel-daemon"]))
+    }
+
+    func testIsHazelDaemonRejectsRecycledBunRunningUnrelatedScript() {
+        XCTAssertFalse(isHazelDaemon(
+            executablePath: "/Users/me/.bun/bin/bun",
+            arguments: ["bun", "run", "/tmp/other.js"]
+        ))
+    }
+
+    func testIsHazelDaemonRejectsNonBunProcess() {
+        XCTAssertFalse(isHazelDaemon(
+            executablePath: "/usr/bin/node",
+            arguments: ["node", "apps/daemon/src/index.ts"]
+        ))
+    }
+
+    func testIsHazelDaemonRejectsMissingExecutablePath() {
+        XCTAssertFalse(isHazelDaemon(executablePath: nil, arguments: ["bun", "run", "apps/daemon/src/index.ts"]))
+    }
 }

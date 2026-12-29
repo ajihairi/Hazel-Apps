@@ -726,4 +726,56 @@ final class MenuViewModelTests: XCTestCase {
         XCTAssertNil(model.pairing)
         XCTAssertEqual(manager.restartCalls, 1)
     }
+
+    func testStartFallsBackToLaunchWhenHealthCheckFails() async {
+        let staleClient = FakeDaemonClient()
+        staleClient.statusResult = .failure(makeError("connection refused"))
+        let freshClient = FakeDaemonClient()
+        freshClient.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        let manager = FakeDaemonManager()
+        var box: FakeDaemonClient? = staleClient
+        manager.onStart = {
+            box = freshClient
+            return HazelRuntime(pid: 42, port: 4788, startedAt: 1)
+        }
+        let model = MenuViewModel(
+            clientProvider: { box },
+            daemonManager: manager,
+            paths: HazelPaths(configDir: URL(fileURLWithPath: NSTemporaryDirectory())),
+            power: FakePowerProvider(),
+            sleep: makeSleepController().0,
+            openURL: { _ in }
+        )
+
+        await model.start()
+
+        XCTAssertEqual(manager.startCalls, 1)
+        XCTAssertTrue(model.opencodeConnected)
+        XCTAssertEqual(model.daemonPort, 4788)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testSetRemoteModeRefreshErrorClearedByLaterRefresh() async {
+        let client = FakeDaemonClient()
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: false, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        client.setRemoteModeResult = .success(true)
+        let model = makeModel(client: client)
+        await model.start()
+
+        // Post-toggle status/sessions refresh fails: should be refresh-origin.
+        client.statusResult = .failure(makeError("daemon down"))
+        await model.setRemoteMode(true)
+        XCTAssertEqual(model.errorMessage, "daemon down")
+
+        // A later successful refresh clears the refresh-origin error.
+        client.statusResult = .success(
+            DaemonStatus(remoteMode: true, opencodeConnected: true, port: 4788, remoteURL: nil)
+        )
+        await model.refresh()
+        XCTAssertNil(model.errorMessage)
+    }
 }

@@ -49,27 +49,28 @@ public final class MenuViewModel: ObservableObject {
 
     public func start() async {
         observePowerIfNeeded()
-        let needsLaunch: Bool
         if let client = clientProvider() {
+            // Health-check: a stale runtime.json PID (even a recycled Bun process)
+            // yields a client that can't reach a live daemon; fall back to launching.
             do {
                 _ = try await client.status()
-                needsLaunch = false
             } catch {
-                // A stale or unrelated runtime.json PID yields a client that can't
-                // reach a live daemon; relaunch only when nothing is already running.
-                needsLaunch = daemonManager?.isRunning != true
-            }
-        } else {
-            needsLaunch = true
-        }
-        if needsLaunch {
-            do {
-                _ = try await daemonManager?.start()
-                pairing = nil
-            } catch {
-                setError(error.localizedDescription)
+                await launchDaemon()
                 return
             }
+            await refresh()
+            return
+        }
+        await launchDaemon()
+    }
+
+    private func launchDaemon() async {
+        do {
+            _ = try await daemonManager?.start()
+            pairing = nil
+        } catch {
+            setError(error.localizedDescription)
+            return
         }
         await refresh()
     }
@@ -133,7 +134,7 @@ public final class MenuViewModel: ObservableObject {
             remoteURL = status.remoteURL
             sessions = try await client.sessions()
         } catch {
-            setError(error.localizedDescription)
+            setError(error.localizedDescription, fromRefresh: true)
         }
     }
 

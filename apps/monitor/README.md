@@ -24,7 +24,7 @@ The daemon entrypoint defaults to the repo's `apps/daemon/src/index.ts` and fall
 open --env HAZEL_DAEMON_ENTRY=/path/to/apps/daemon/src/index.ts apps/monitor/dist/Hazel-Monitor.app
 ```
 
-Remote Mode relies on Tailscale Serve. When the daemon is already running elsewhere, point the app at its remote URL:
+Remote Mode relies on Tailscale Serve. `HAZEL_REMOTE_URL` is inherited by the daemon this app launches, so it only takes effect for a fresh daemon; an already-running daemon must have been started with the same value for Remote Mode to resolve:
 
 ```sh
 open --env HAZEL_REMOTE_URL=https://<host>.<tailnet>.ts.net apps/monitor/dist/Hazel-Monitor.app

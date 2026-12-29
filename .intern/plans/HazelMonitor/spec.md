@@ -17,7 +17,7 @@ HazelMonitor is a macOS menu bar app (SwiftUI `MenuBarExtra`) that supervises th
 ## Requirements
 
 - [ ] Runs as macOS accessory/menu bar app (`LSUIElement`), no dock icon.
-- [ ] Menu bar icon reflects power source (plugged-in bolt vs battery) and remote state/session summary.
+- [ ] Menu bar item shows the brand logo mark only (no visible text); power source, Remote Mode, and session summary appear in the dropdown and the accessibility/help label.
 - [ ] Launches and supervises Hazel daemon as child process; restarts with bounded backoff; quits/stops daemon cleanly.
 - [ ] Power row shows live `Plugged in` / `On battery` state; updates on plug/unplug without relaunch.
 - [ ] Remote Mode toggle starts OFF on every app/daemon launch; turning ON/OFF calls daemon admin API (which owns Tailscale Serve); failure shows error and reverts toggle.
@@ -66,14 +66,13 @@ HazelMonitor is a macOS menu bar app (SwiftUI `MenuBarExtra`) that supervises th
 - Approving permissions from menu bar.
 - Controlling OpenCode directly (daemon owns OpenCode/Tailscale).
 - Mac App Store sandboxing/signing/notarization.
-- Custom menu bar icons/branding beyond SF Symbols.
 - Auto-enabling Remote Mode on startup.
 
 ## Acceptance criteria
 
 - [ ] `swift test --package-path apps/monitor` passes all MonitorCore tests.
 - [ ] `bash apps/monitor/scripts/build-app.sh` produces `dist/Hazel-Monitor.app` with valid `Info.plist` (`LSUIElement` true).
-- [ ] Launching app shows menu bar item; plug/unplug updates icon and Power row live.
+- [ ] Launching app shows the brand logo mark in the menu bar; plug/unplug updates the Power row in the dropdown live.
 - [ ] Daemon starts on launch; sessions list matches running/idle/needs-permission state from daemon.
 - [ ] Prevent Sleep ON shows `PreventUserIdleSystemSleep` assertion (`pmset -g assertions`); screen can lock; OFF/quit releases.
 - [ ] Remote Mode OFF on launch; ON successfully enables Tailscale Serve or shows clear error if unavailable; OFF disables.
